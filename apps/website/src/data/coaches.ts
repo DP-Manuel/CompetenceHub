@@ -184,7 +184,8 @@ function resolveApprovedCoach({ slug, portrait }: { slug: string; portrait: stri
 }
 
 export const knownApprovedCoaches = approvedCoachProfiles.map(resolveApprovedCoach);
-const mode = import.meta.env.PUBLIC_REVIEW_MODE === "true" ? "preview" : "production";
+const mode = import.meta.env.PUBLIC_REVIEW_MODE === "true" ? "preview"
+  : import.meta.env.PUBLIC_LAUNCH_MODE === "true" ? "production-candidate" : "production";
 export const activeCoaches = coachProfilesFor(mode).map(resolveApprovedCoach);
 export const featuredCoaches = featuredCoachSlugs.flatMap((slug) =>
   activeCoaches.filter((coach) => coach.profilePath === `coaches/${slug}`)

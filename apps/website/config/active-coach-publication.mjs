@@ -12,17 +12,22 @@ export const approvedCoachProfiles = Object.freeze([
 
 export const pausedCoachSlugs = Object.freeze(["carolin-hupp"]);
 
-// Stage a campaign here. Production keeps its existing scope until separately released.
-const rollout = Object.freeze({
-  preview: ["christian-galvano", "manuela-rodriguez"],
-  production: approvedCoachProfiles.map(({ slug }) => slug),
-});
+// Legacy production keeps its existing scope until a candidate is separately released.
 export const featuredCoachSlugs = Object.freeze(["christian-galvano", "manuela-rodriguez"]);
+const rollout = Object.freeze({
+  preview: featuredCoachSlugs,
+  production: approvedCoachProfiles.map(({ slug }) => slug),
+  "production-candidate": featuredCoachSlugs,
+});
 
 export function coachProfilesFor(mode, selection = rollout[mode]) {
   if (!Object.hasOwn(rollout, mode) || !Array.isArray(selection)
     || new Set(selection).size !== selection.length) {
     throw new Error("Invalid Coach rollout selection");
+  }
+  if (mode === "production-candidate" && (selection.length !== featuredCoachSlugs.length
+    || selection.some((slug) => !featuredCoachSlugs.includes(slug)))) {
+    throw new Error("The production candidate requires the exact launch Coach scope.");
   }
   return Object.freeze(selection.map((slug) => {
     const profile = approvedCoachProfiles.find((entry) => entry.slug === slug);

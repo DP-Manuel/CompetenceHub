@@ -14,6 +14,7 @@ export default defineConfig({
     build: { assetsInlineLimit: 0 },
     define: {
       "import.meta.env.PUBLIC_REVIEW_MODE": '"false"',
+      "import.meta.env.PUBLIC_LAUNCH_MODE": '"false"',
       __WEBSITE_V2_LOCAL__: "true",
     },
     resolve: { alias: {
@@ -25,7 +26,8 @@ export default defineConfig({
     name: "v2-loopback-website",
     hooks: {
       "astro:config:setup": ({ command, config, injectRoute }) => {
-        const publicOutputs = ["./dist/", "./dist-preview/"].map((path) => new URL(path, config.root).href);
+        const publicOutputs = ["./dist/", "./dist-preview/", "./dist-production-candidate/"]
+          .map((path) => new URL(path, config.root).href);
         if (config.base.replace(/\/$/, "") !== "/website"
           || (command === "build" && publicOutputs.some((path) => config.outDir.href.startsWith(path)))) {
           throw new Error("V2 local website requires /website and an isolated output directory.");

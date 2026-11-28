@@ -11,7 +11,8 @@ import { workshopProfiles } from "../../data/workshop-themes";
 import "../../styles/global.css";
 
 export const getStaticPaths = (() => {
-  const mode = import.meta.env.PUBLIC_REVIEW_MODE === "true" ? "preview" : "production";
+  const mode = import.meta.env.PUBLIC_REVIEW_MODE === "true" ? "preview"
+    : import.meta.env.PUBLIC_LAUNCH_MODE === "true" ? "production-candidate" : "production";
   const editorialRoutes = new Map(coachProfilesFor(mode)
     .filter(({ injected }) => !injected)
     .map(({ slug }) => [`coaches/${slug}`, slug]));

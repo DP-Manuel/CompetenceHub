@@ -109,9 +109,13 @@ to the final domain remains a separate approval and release step.
 
 ## Post-Messe Preview
 
-`WEBSITE_ENV` is the only mode selector: `production` (default) or `preview`.
-Do not set `GITHUB_PAGES_REVIEW` or `PUBLIC_REVIEW_MODE` independently; conflicting
-legacy values fail validation. Local environment files are not loaded.
+`WEBSITE_ENV` is the only mode selector. `production` (default) preserves
+the legacy build, `preview` is the noindex Pages build, and
+`production-candidate` is the separate IONOS marketing candidate.
+`PUBLIC_LAUNCH_MODE === "true"` selects the common customer experience in
+the last two modes; `PUBLIC_REVIEW_MODE` still selects Pages-only crawler,
+canonical and preview-banner behavior. Do not set these derived flags or
+`GITHUB_PAGES_REVIEW` independently. Local environment files are not loaded.
 
 From this workspace, with Node 22.16.0 on PATH:
 
@@ -132,12 +136,24 @@ Preview: http://127.0.0.1:4321/CompetenceHub/
 Production output stays in `dist`; preview output is isolated in `dist-preview`.
 Only the latter is uploaded by the manual Pages workflow.
 
-The 19.11 feedback candidate builds the same eight existing active Coach
-profiles and reviewed portraits for Production and Preview. The explicit
-[scope](config/active-coach-publication.mjs) does not include the paused
-Carolin Hupp profile or unpublished candidates. Legacy fictions are absent from
-the active portfolio and sitemap; their prior production direct links still
-resolve to clearly labelled, noindex demos. A new profile for Frau Rappelt
+For local IONOS candidate verification set `$env:WEBSITE_ENV = "production-candidate"`
+and run `npm run build` and `npm run verify:dist`. The output is
+`dist-production-candidate`; the standard website archive builder selects
+that same directory when explicitly run in this mode and records the mode
+in the manifest. The candidate does not allow a Portal link or local Coach
+projection. It contains exactly Galvano and Rodríguez, four workshop pages,
+and the same twelve Würzburg views as Pages. Its sitemap must match its
+indexable IONOS URLs. Pages and default production are not replaced by this build.
+
+The candidate's generated Apache rules return 410 for retired profile and
+portrait paths, including known legacy demo slugs. This is additional protection:
+the later release must still remove verified obsolete files, including stale
+bundles, and must not restore the old unrestricted webroot. Validate the
+rules and both approved profiles after a separately authorized upload.
+
+The legacy 19.11 build has eight active profiles.
+The explicit [scope](config/active-coach-publication.mjs) retains the source
+history without publishing it in the marketing candidate. A new profile for Frau Rappelt
 belongs to the Personalvermittlung entry at `/leistungen/#recruiting` after
 approval, not to the Coach portfolio. No personal profile is published here.
 

@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { websiteEnvironment, portalLoginConfiguration } from "../config/environment.mjs";
 import { approvedCoachProfiles, coachProfilesFor, featuredCoachSlugs, pausedCoachSlugs } from "../config/active-coach-publication.mjs";
 import { venuePhotoPaths } from "../config/venue-preview-media.mjs";
+import { withRetiredCoachGuards } from "../config/production-candidate-apache.mjs";
 
 const environment = websiteEnvironment();
 const activeCoachProfiles = coachProfilesFor(environment.mode);
@@ -15,6 +16,7 @@ const base = environment.preview ? environment.base : "";
 const canonicalHost = "competencehub.donner-partner.de";
 const htmlFiles = [];
 const allFiles = [];
+const indexableCanonicals = [];
 
 const textExtensions = new Set([".css", ".html", ".js", ".json", ".txt", ".xml"]);
 
@@ -70,6 +72,15 @@ for (const sourceFile of htmlFiles) {
       assert.ok(!match[1].includes("/CompetenceHub"), "Canonical must not contain preview base");
     }
   }
+  if (environment.productionCandidate) {
+    assert.doesNotMatch(html, /Entwicklungs-\/Vorschauversion|data-portal-login/);
+    if (!/<meta name="robots" content="noindex\b/.test(html)) {
+      const canonical = `https://${canonicalHost}${sourcePublicPath}`;
+      assert.equal(html.match(/<link rel="canonical" href="([^"]+)"/)?.[1], canonical);
+      assert.equal(html.match(/<meta property="og:url" content="([^"]+)"/)?.[1], canonical);
+      indexableCanonicals.push(canonical);
+    }
+  }
   const references = html.matchAll(/\b(?:href|src)=(?:"([^"]+)"|'([^']+)')/gi);
 
   for (const match of references) {
@@ -118,8 +129,8 @@ for (const file of allFiles) {
     || excludedSlugs.some((slug) => content.includes(slug))) {
     failures.push({ source: publicPath, reason: "Paused identity or internal data in public artifact" });
   }
-  if (environment.preview && /g[üu]lcan|elmas[- ]brandes|images\/room-experience\//.test(content)) {
-    failures.push({ source: publicPath, reason: "Coach or room content outside the review release" });
+  if (environment.launch && /g[\u00fcu]lcan|elmas[- ]brandes|carolin hupp|elisabeth schwabauer|goran [c\u010d]eli[c\u0107]|stefanie becker|wegner[- ]ney|susanne klemm|images\/room-experience\//.test(content.normalize("NFC"))) {
+    failures.push({ source: publicPath, reason: "Coach or room content outside the launch scope" });
   }
 }
 
@@ -150,8 +161,8 @@ const payload = offers.match(/<script[^>]+data-finder-data[^>]*>(.*?)<\/script>/
 assert.ok(payload, "Finder must contain its allowlisted public data");
 const entries = JSON.parse(payload[1]);
 const expectedCatalogue = {
-  "christian-galvano": environment.preview ? [3, 3] : [0, 0],
-  "manuela-rodriguez": environment.preview ? [1, 1] : [0, 0],
+  "christian-galvano": environment.launch ? [3, 3] : [0, 0],
+  "manuela-rodriguez": environment.launch ? [1, 1] : [0, 0],
   "elisabeth-schwabauer": [16, 16], "goran-celic": [1, 4],
   "guelcan-elmas-brandes": [3, 5], "susanne-klemm": [8, 8],
 };
@@ -169,32 +180,45 @@ const contact = read("kontakt/index.html");
 const venueFiles = allFiles.map((path) => relative(dist, path).split(sep).join("/"))
   .filter((path) => path.startsWith("images/venues/") || path.startsWith("veranstaltungsorte/")).sort();
 
-if (environment.preview) {
+if (environment.launch) {
   assert.deepEqual(venueFiles, [...venuePhotoPaths().map((path) => `images/venues/${path}`), "veranstaltungsorte/index.html"].sort());
   const venuePage = read("veranstaltungsorte/index.html");
-  assert.match(venuePage, /property="og:image" content="https:\/\/dp-manuel\.github\.io\/CompetenceHub\/images\/venues\//);
-  assert.doesNotMatch(venuePage, /rel="canonical"|Schreinerei|Heisenberg|Röntgen|K[öo]lliker|Siebold|Buchner|Max-Planck/);
+  assert.ok(venuePage.includes(`property="og:image" content="${environment.site}${base}/images/venues/`));
+  assert.doesNotMatch(venuePage, /Schreinerei|Heisenberg|Röntgen|K[öo]lliker|Siebold|Buchner|Max-Planck/);
   assert.match(company, /data-venue-teaser/);
   assert.match(contact, /data-venue="wuerzburg"/);
   assert.equal((company.match(/data-compass-recommendations/g) ?? []).length, 6);
   assert.doesNotMatch(company, /data-solution-guide(?:=|\s)/);
   assert.match(contact, /data-copy-address/);
   assert.match(contact, /data-copy-draft/);
-  assert.equal(read("robots.txt"), "User-agent: *\nDisallow: /\n");
-  assert.doesNotMatch(sitemap, /<url>/);
-  assert.doesNotMatch(read("coaches/manuela-rodriguez/index.html"), /firmenseminare/);
-  assert.match(read("coaches/manuela-rodriguez/index.html"), /href="https:\/\/advisory\.donner-partner\.de\/"/);
 } else {
   assert.deepEqual(venueFiles, []);
   assert.doesNotMatch(company, /data-venue-teaser|veranstaltungsorte\//);
   assert.doesNotMatch(contact, /data-venue=/);
   assert.doesNotMatch(company, /data-compass-recommendations/);
   assert.doesNotMatch(contact, /data-copy-draft|data-copy-address/);
+}
+if (environment.preview) {
+  assert.equal(read("robots.txt"), "User-agent: *\nDisallow: /\n");
+  assert.doesNotMatch(sitemap, /<url>/);
+  assert.doesNotMatch(read("veranstaltungsorte/index.html"), /rel="canonical"|property="og:url"/);
+  assert.doesNotMatch(read("coaches/manuela-rodriguez/index.html"), /firmenseminare/);
+  assert.match(read("coaches/manuela-rodriguez/index.html"), /href="https:\/\/advisory\.donner-partner\.de\/"/);
+} else {
   assert.deepEqual([...sitemap.matchAll(/<loc>https:\/\/competencehub\.donner-partner\.de\/coaches\/([^<\/]+)\/?<\/loc>/g)]
     .map((match) => match[1]).sort(), expectedSlugs);
   const manuela = read("coaches/manuela-rodriguez/index.html");
   assert.match(manuela, /href="https:\/\/donner-partner\.de\/dp\/fuer-unternehmen\/firmenseminare\/"/);
   assert.doesNotMatch(manuela, /href="https:\/\/advisory\.donner-partner\.de\/"/);
+}
+if (environment.productionCandidate) {
+  const canonicals = [...sitemap.matchAll(/<loc>([^<]+)<\/loc>/g)].map((match) => match[1]);
+  assert.deepEqual(canonicals.sort(), indexableCanonicals.sort(), "Sitemap must match the indexable output exactly");
+  assert.equal(canonicals.filter((url) => url.includes("/angebote/")).length, 4);
+  assert.ok(canonicals.includes(`https://${canonicalHost}/veranstaltungsorte/`));
+  assert.ok(read("robots.txt").includes(`Sitemap: https://${canonicalHost}/sitemap.xml\n`));
+  assert.equal(read(".htaccess").replaceAll("\r\n", "\n"),
+    withRetiredCoachGuards(readFileSync(new URL("../public/.htaccess", import.meta.url), "utf8")));
 }
 console.log(`Verified ${checked} internal references across ${htmlFiles.length} HTML files.`);
 if (failures.length > 0) {

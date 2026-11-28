@@ -91,6 +91,6 @@ const spotlight: FinderEntry[] = spotlightTopics.map(({ slug, id, title, topic }
 }));
 
 const visiblePaths = new Set(activeCoaches.map(({ profilePath }) => profilePath));
-const catalogue = import.meta.env.PUBLIC_REVIEW_MODE === "true"
+const catalogue = import.meta.env.PUBLIC_LAUNCH_MODE === "true"
   ? [...spotlight, ...established] : established;
 export const finderEntries = catalogue.filter(({ coach }) => visiblePaths.has(coach.profilePath));

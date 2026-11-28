@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import { createServer } from "vite";
 import { websiteEnvironment } from "../config/environment.mjs";
 import { coachProfilesFor, featuredCoachSlugs, pausedCoachSlugs } from "../config/active-coach-publication.mjs";
+import { withRetiredCoachGuards } from "../config/production-candidate-apache.mjs";
 
 const vite = await createServer({
   configFile: false, envDir: false,
@@ -37,11 +38,28 @@ test("one validated mode controls host, base and artifact, rejecting legacy drif
   assert.throws(() => websiteEnvironment({ PUBLIC_REVIEW_MODE: "true" }));
   assert.throws(() => websiteEnvironment({ WEBSITE_ENV: "preview", GITHUB_PAGES_REVIEW: "false" }));
   assert.throws(() => websiteEnvironment({ WEBSITE_ENV: "preview", PUBLIC_REVIEW_MODE: "false" }));
+  const candidate = websiteEnvironment({ WEBSITE_ENV: "production-candidate" });
+  assert.deepEqual(candidate, {
+    mode: "production-candidate", preview: false, launch: true, productionCandidate: true,
+    site: "https://competencehub.donner-partner.de", base: "/", outDir: "./dist-production-candidate",
+  });
+  assert.equal(websiteEnvironment({ WEBSITE_ENV: "preview" }).launch, true);
+  assert.equal(websiteEnvironment({}).launch, false);
+  for (const [key, value] of Object.entries({
+    PUBLIC_LAUNCH_MODE: "true", PUBLIC_REVIEW_MODE: "true", GITHUB_PAGES_REVIEW: "true",
+    WEBSITE_PORTAL_URL: "https://example.invalid/portal/", WEBSITE_PORTAL_DESIGN_PREVIEW: "true",
+    COACH_PROJECTION_FILE: "unused.json", COACH_PROJECTION_ASSET_ROOT: "unused",
+  })) {
+    assert.throws(() => websiteEnvironment({ WEBSITE_ENV: "production-candidate", [key]: value }), Error, key);
+  }
 });
 test("launch wave is separate from the production portfolio; Hupp and demo sources are retained", () => {
   const expected = ["christian-galvano", "manuela-rodriguez", ...slugs].sort();
   assert.deepEqual(coachProfilesFor("production").map(({ slug }) => slug).sort(), expected);
   assert.deepEqual(coachProfilesFor("preview").map(({ slug }) => slug), ["christian-galvano", "manuela-rodriguez"]);
+  assert.deepEqual(coachProfilesFor("production-candidate"), coachProfilesFor("preview"));
+  assert.throws(() => coachProfilesFor("production-candidate", ["christian-galvano"]));
+  assert.throws(() => coachProfilesFor("production-candidate", ["christian-galvano", "guelcan-elmas-brandes"]));
   assert.deepEqual(featuredCoachSlugs, ["christian-galvano", "manuela-rodriguez"]);
   assert.deepEqual(coaches.map((coach) => coach.profilePath.split("/")[1]).sort(), expected);
   assert.deepEqual(production.filter((coach) => coach.kind === "approved"), coaches);
@@ -57,6 +75,29 @@ test("launch wave is separate from the production portfolio; Hupp and demo sourc
   assert.deepEqual(coachProfilesFor("preview", ["susanne-klemm"]).map(({ slug }) => slug), ["susanne-klemm"]);
   assert.equal(coaches.length, 8);
   assert.ok(!coaches.some((coach) => coach.profilePath === "coaches/carolin-hupp"));
+});
+
+test("candidate Apache guards cover legacy direct profile tails and portrait formats before host redirect", () => {
+  const original = readFileSync(new URL("../public/.htaccess", import.meta.url), "utf8");
+  const candidate = withRetiredCoachGuards(original);
+  const goneRules = [...candidate.matchAll(/^  RewriteRule (\S+) - \[G,L,NC\]$/gm)];
+  assert.equal(goneRules.length, 2);
+  assert.ok(goneRules.every(({ index }) => index < candidate.indexOf("RewriteCond %{HTTPS}")));
+  const rules = goneRules.map(([, rule]) => new RegExp(rule, "i"));
+  const retired = ["carolin-hupp", ...slugs, ...Array.from({ length: 6 }, (_, i) => `demoprofil-0${i + 1}`)];
+  for (const slug of retired) {
+    for (const tail of ["", "/", "/index.html", ".html", "/angebote/topic/"]) {
+      assert.ok(rules[0].test(`coaches/${slug.toUpperCase()}${tail}`), slug + tail);
+    }
+    for (const tail of ["", ".webp", ".png", ".jpg", ".jpeg"]) {
+      assert.ok(rules[1].test(`images/coaches/${slug.toUpperCase()}${tail}`), slug + tail);
+    }
+  }
+  for (const live of ["coaches/", "coaches/christian-galvano/", "coaches/manuela-rodriguez/angebote/ki-kompetenz/",
+    "images/coaches/manuela-rodriguez.webp", "images/team/janay-rappelt.jpg", "images/venues/wuerzburg/room-960.webp"]) {
+    assert.ok(rules.every((pattern) => !pattern.test(live)), live);
+  }
+  assert.throws(() => withRetiredCoachGuards("missing required anchor"));
 });
 
 test("Susanne uses approved workshops and qualification scope, not inferred academic or mediation credentials", () => {

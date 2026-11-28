@@ -14,7 +14,7 @@ const primaryPhone = "0172 6799972";
 const primaryPhoneHref = "tel:+491726799972";
 const fallbackSubject = encodeURIComponent("Anfrage über Competence Hub");
 const fallbackMailto = `mailto:${primaryEmail}?subject=${fallbackSubject}`;
-const review = import.meta.env.PUBLIC_REVIEW_MODE === "true";
+const review = import.meta.env.PUBLIC_LAUNCH_MODE === "true";
 const workshopTopics = workshopProfiles.flatMap(({ themes }) =>
   themes.map(({ id, title }) => ({ id, title })));
 

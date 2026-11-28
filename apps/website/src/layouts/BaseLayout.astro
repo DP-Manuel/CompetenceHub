@@ -30,6 +30,7 @@ const {
 } = Astro.props;
 
 const reviewMode = import.meta.env.PUBLIC_REVIEW_MODE === "true";
+const launch = import.meta.env.PUBLIC_LAUNCH_MODE === "true";
 const v2Local = __WEBSITE_V2_LOCAL__;
 const portalLogin = v2Local
   ? { href: portalPath, visible: true }
@@ -106,7 +107,7 @@ const finderHref = profileHasOffers
       <meta name="robots" content="noindex, nofollow, noarchive" />
     )}
     <title>{title}</title>
-    {reviewMode && <HubClearance />}
+    {launch && <HubClearance />}
   </head>
   <body class={bodyClass}>
     {reviewMode && (
@@ -203,7 +204,7 @@ const finderHref = profileHasOffers
         <a href={url("unternehmen")}>Für Unternehmen</a>
         <a href={url("coaches")}>Coaches</a>
         <a href={navHref("kalender")}>Kalender</a>
-        {reviewMode && previewCities.length > 0 && <a href={url(venuePath)}>Veranstaltungsorte</a>}
+        {launch && previewCities.length > 0 && <a href={url(venuePath)}>Veranstaltungsorte</a>}
         <a href={url("ueber-uns")}>Über uns</a>
         <a href={url("kontakt")}>Kontakt</a>
         <a href="https://donner-partner.de/dp/impressum/">Impressum</a>

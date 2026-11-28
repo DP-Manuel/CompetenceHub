@@ -22,7 +22,8 @@ const base = import.meta.env.BASE_URL.replace(/\/$/, "");
 const url = (path: string) => `${base}/${path}`;
 ---
 
-<BaseLayout title={`${theme.title} | Competence Hub`} description={theme.text} canonical={false}>
+<BaseLayout title={`${theme.title} | Competence Hub`} description={theme.text}
+  canonical={import.meta.env.PUBLIC_REVIEW_MODE !== "true"}>
   <main class="workshop-detail">
     <header class="workshop-masthead">
       <div class="workshop-wrap">

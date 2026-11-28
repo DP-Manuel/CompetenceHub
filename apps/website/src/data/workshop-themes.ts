@@ -34,7 +34,7 @@ const editorial: Record<string, { fit: string; focus: string[]; takeaway: string
   },
 };
 
-export const workshopProfiles = import.meta.env.PUBLIC_REVIEW_MODE === "true"
+export const workshopProfiles = import.meta.env.PUBLIC_LAUNCH_MODE === "true"
   ? activeCoaches.flatMap((coach) => {
     const themeIds = approvedThemes.get(coach.profilePath);
     if (coach.kind !== "approved" || !themeIds) return [];

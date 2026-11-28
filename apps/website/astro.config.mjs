@@ -4,6 +4,7 @@ import { websiteEnvironment } from "./config/environment.mjs";
 import { coachProjectionIntegration } from "./config/coach-projection.mjs";
 import { approvedCoachContent } from "./config/approved-production-content.mjs";
 import { venuePreviewMedia } from "./config/venue-preview-media.mjs";
+import { productionCandidateApache } from "./config/production-candidate-apache.mjs";
 
 const environment = websiteEnvironment();
 const projection = coachProjectionIntegration(environment);
@@ -17,6 +18,7 @@ export default defineConfig({
     envDir: false,
     define: {
       "import.meta.env.PUBLIC_REVIEW_MODE": JSON.stringify(String(environment.preview)),
+      "import.meta.env.PUBLIC_LAUNCH_MODE": JSON.stringify(String(environment.launch)),
       __WEBSITE_V2_LOCAL__: "false",
     },
     resolve: { alias: {
@@ -31,5 +33,6 @@ export default defineConfig({
     } },
   },
   integrations: [...(projection ? [projection] : []), approvedCoachContent(environment.mode),
-    ...(environment.preview ? [venuePreviewMedia()] : [])],
+    ...(environment.launch ? [venuePreviewMedia()] : []),
+    ...(environment.productionCandidate ? [productionCandidateApache()] : [])],
 });

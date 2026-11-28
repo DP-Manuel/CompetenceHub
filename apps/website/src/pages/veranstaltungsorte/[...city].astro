@@ -7,7 +7,7 @@ import { photoFor, previewCities } from "../../data/venues.mjs";
 import "../../styles/global.css";
 
 export function getStaticPaths() {
-  return import.meta.env.PUBLIC_REVIEW_MODE === "true" && previewCities.length
+  return import.meta.env.PUBLIC_LAUNCH_MODE === "true" && previewCities.length
     ? [{ params: { city: undefined } }] : [];
 }
 
@@ -19,7 +19,7 @@ const location = previewCities.length === 1 ? ` in ${lead.name}` : "";
 
 <BaseLayout title={`Veranstaltungsorte${location} | Competence Hub`}
   description={`Mögliche Räume für Workshops, Seminare und Unternehmensveranstaltungen${location}. Eindrücke ansehen und die Durchführung mit Frau Rappelt abstimmen.`}
-  canonical={false} socialImage={url(`images/venues/${lead.id}/${lead.lead}-960.jpg`)}>
+  canonical={import.meta.env.PUBLIC_REVIEW_MODE !== "true"} socialImage={url(`images/venues/${lead.id}/${lead.lead}-960.jpg`)}>
   <main class="venues">
     <header class="venue-hero">
       <RoomPicture photo={photoFor(lead, lead.lead)} city={lead.id} sizes="100vw" priority />

@@ -9,6 +9,10 @@ $ErrorActionPreference = "Stop"
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $websiteRoot = Join-Path $repoRoot "apps\website"
 $nodeRoot = Join-Path $repoRoot "tools\node-v22.16.0-win-x64"
+$buildMode = if ($null -eq $env:WEBSITE_ENV) { "production" } else { $env:WEBSITE_ENV }
+if ($buildMode -cnotin @("production", "production-candidate")) {
+    throw "Website release packaging requires WEBSITE_ENV=production or production-candidate."
+}
 
 if (-not $OutputDirectory) {
     $OutputDirectory = Join-Path $repoRoot "release-artifacts\website"
@@ -66,7 +70,8 @@ $artifactBase = "competence-hub-website-$commit-$timestamp$suffix"
 New-Item -ItemType Directory -Force -Path $OutputDirectory | Out-Null
 $archive = Join-Path $OutputDirectory "$artifactBase.zip"
 $manifest = Join-Path $OutputDirectory "$artifactBase.json"
-$distRoot = Join-Path $websiteRoot "dist"
+$distDir = if ($buildMode -eq "production-candidate") { "dist-production-candidate" } else { "dist" }
+$distRoot = Join-Path $websiteRoot $distDir
 
 foreach ($requiredFile in @("index.html", "404.html", ".htaccess")) {
     if (-not (Test-Path -LiteralPath (Join-Path $distRoot $requiredFile) -PathType Leaf)) {
@@ -107,6 +112,7 @@ $hash = (Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash.ToLowerInvar
     artifact = Split-Path -Leaf $archive
     sha256 = $hash
     commit = $commit
+    website_mode = $buildMode
     dirty = ($dirty.Count -gt 0)
     built_at_utc = [DateTime]::UtcNow.ToString("o")
     canonical_url = "https://competencehub.donner-partner.de"
