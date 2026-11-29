@@ -8,25 +8,28 @@ import { publicOfferKeywords } from "./coach-discovery";
 import { coachRequestMailto } from "./request-links";
 const base = import.meta.env.BASE_URL.replace(/\/$/, "");
 const url = (path: string) => `${base}/${path}`;
+const compact = coaches.length <= 3;
 ---
-<main class="subpage" data-preview-directory>
+<main class:list={["subpage", { "coach-directory--compact": compact }]} data-preview-directory>
   <section class="page-hero page-hero--accent coach-list-hero">
     <div>
       <p class="eyebrow">Coach-Netzwerk</p>
-      <h1>Ausgewählte Coaches statt endlosem Katalog</h1>
+      <h1>Coaches und ihre Schwerpunkte</h1>
       <p>Perspektiven für Unternehmen, Teams und Ihre persönliche Entwicklung.</p>
       <div class="actions">
         <a class="button" href={url("kontakt")}>Coaching-Bedarf besprechen</a>
-        <a class="button button--ghost" href={url("kontakt")}>Als Coach vorstellen</a>
+        {!compact && <a class="button button--ghost" href={url("kontakt")}>Als Coach vorstellen</a>}
         {workshopProfiles.length > 0 && (
           <a class="text-link" href="#workshop-themen">Workshop-Themen für Unternehmen <Icon name="arrow-right" size={18} /></a>
         )}
       </div>
     </div>
-    <aside class="coach-list-hero__note" aria-label="Netzwerkanspruch">
+    {!compact && <aside class="coach-list-hero__note" aria-label="Netzwerkanspruch">
       <span>Netzwerkanspruch</span><strong>Passend.<br />Erfahren.<br />Verlässlich.</strong>
-    </aside>
+    </aside>}
   </section>
+  <details class="directory-refine" data-directory-refine open={!compact}>
+    <summary>Coaches nach Thema oder Namen finden</summary>
   <section class="coach-topic-explorer" aria-labelledby="preview-topics-title">
     <div class="coach-topic-explorer__heading">
       <div><p class="eyebrow">Themenschwerpunkte</p><h2 id="preview-topics-title">Passende Expertise finden</h2></div>
@@ -76,6 +79,7 @@ const url = (path: string) => `${base}/${path}`;
       Alle {coaches.length} Coach-Profile werden angezeigt.
     </p>
   </section>
+  </details>
   <section class="coach-grid" id="preview-coach-grid" aria-label="Freigegebene Coach-Profile">
     {coaches.map((coach) => (
       <article class="coach-card coach-card--featured" data-preview-coach data-topics={coach.topics.join(" ")}
@@ -113,6 +117,9 @@ const url = (path: string) => `${base}/${path}`;
   </section>
 </main>
 <style is:inline>
+  .coach-directory--compact .coach-list-hero { grid-template-columns: minmax(0, 1fr); }
+  .directory-refine { border-block-start: 1px solid var(--color-line); margin-block: 1.25rem .65rem; }
+  .directory-refine > summary { min-block-size: 44px; padding-block: .65rem; cursor: pointer; font-weight: 750; color: var(--color-pantone-deep); }
   [data-preview-directory] .preview-directory-tools {
     display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px 24px; align-items: end;
   }
@@ -265,6 +272,7 @@ const url = (path: string) => `${base}/${path}`;
         category = words(topics.find((button) => button.dataset.topic === topic).dataset.categories)[0];
       }
       expanded = category !== "all";
+      if (expanded || topic !== "all" || search.value) root.querySelector("[data-directory-refine]").open = true;
       apply(false);
     }
     toggle.addEventListener("click", () => {

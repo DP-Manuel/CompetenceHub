@@ -29,7 +29,7 @@ def check_images(pictures):
         assert picture.get_attribute("loading") == "lazy"
 
 
-def open_gallery(page, base, *, touch=False, keyboard=False, shot=None):
+def open_gallery(page, base, *, touch=False, keyboard=False, shot=None, production=False):
     errors = []
     page.on("pageerror", lambda err: errors.append(str(err)))
     assert page.goto(base + ROUTE).ok
@@ -46,8 +46,12 @@ def open_gallery(page, base, *, touch=False, keyboard=False, shot=None):
       return Math.abs(area.height - photo.height) <= 1 && intro.top >= area.bottom - 1
         && photo.bottom <= intro.top + 1 && area.width >= document.documentElement.clientWidth - 1;
     }""")
-    expect(page.locator('meta[name="robots"]')).to_have_attribute("content", "noindex, nofollow, noarchive")
-    expect(page.locator('link[rel="canonical"]')).to_have_count(0)
+    if production:
+        expect(page.locator('meta[name="robots"]')).to_have_count(0)
+        expect(page.locator('link[rel="canonical"]')).to_have_attribute("href", "https://competencehub.donner-partner.de/veranstaltungsorte/")
+    else:
+        expect(page.locator('meta[name="robots"]')).to_have_attribute("content", "noindex, nofollow, noarchive")
+        expect(page.locator('link[rel="canonical"]')).to_have_count(0)
     gallery = page.get_by_role("region", name="Räume entdecken", exact=True)
     previews = gallery.locator(".room-gallery__featured img")
     more = gallery.locator("details")

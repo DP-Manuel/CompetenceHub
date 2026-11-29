@@ -64,7 +64,7 @@ const highlights = (copy?.topics.map(({ title }) => title) ?? coach.focus).slice
           <a class="profile-link" href="#angebote">
             Schwerpunkte &amp; Angebote <Icon name="arrow-right" size={18} />
           </a>
-          <a class="profile-link" href="#aktuelle-termine">Termine</a>
+          <a class="profile-link" href={__WEBSITE_V2_LOCAL__ ? "#aktuelle-termine" : url("kalender/")}>Veranstaltungskalender</a>
         </div>
       </div>
     </div>
@@ -111,9 +111,6 @@ const highlights = (copy?.topics.map(({ title }) => title) ?? coach.focus).slice
         </ul>
       )}
       <div class="profile-actions profile-actions--inline">
-        <a class="profile-link" href={requestHref}>
-          Passendes Format anfragen <Icon name="arrow-right" size={18} />
-        </a>
         {workshopThemes.length > 0 && (
           <a class="profile-link" href={url(workshopDiscoveryPath)}>
             Workshop-Themen für Unternehmen <Icon name="arrow-right" size={18} />
@@ -134,10 +131,10 @@ const highlights = (copy?.topics.map(({ title }) => title) ?? coach.focus).slice
     </div>
   </section>
 
-  <div class="profile-wrap profile-calendar">
+  {__WEBSITE_V2_LOCAL__ && <div class="profile-wrap profile-calendar">
     <UpcomingEvents live={__WEBSITE_V2_LOCAL__} coachPath={`/${coach.profilePath}/`}
       calendarHref={`${publicCalendarPath}?coach=${encodeURIComponent(slug)}`} />
-  </div>
+  </div>}
 
   {copy && (
     <section class="profile-background" aria-labelledby="profile-background">

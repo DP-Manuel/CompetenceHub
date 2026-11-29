@@ -1,0 +1,9 @@
+---
+import { finderAudiences, finderFormats, type FinderEntry } from "./offering-finder-model";
+interface Props { coaches: readonly FinderEntry["coach"][]; }
+const { coaches } = Astro.props;
+---
+
+<div><label for="finder-audience">Zielgruppe</label><select id="finder-audience" name="audience" aria-controls="finder-results"><option value="all">Alle Zielgruppen</option>{finderAudiences.map(({ id, label }) => <option value={id}>{label}</option>)}</select></div>
+<div><label for="finder-format">Format</label><select id="finder-format" name="format" aria-controls="finder-results"><option value="all">Alle Formate</option>{finderFormats.map(({ id, label }) => <option value={id}>{label}</option>)}</select></div>
+<div><label for="finder-coach">Coach</label><select id="finder-coach" name="coach" aria-controls="finder-results"><option value="all">Alle Coaches</option>{coaches.map((coach) => <option value={coach.profilePath}>{coach.name}</option>)}</select></div>

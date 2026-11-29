@@ -1,6 +1,5 @@
 ---
 import BaseLayout from "../layouts/BaseLayout.astro";
-import ConnectedPageHero from "../components/ConnectedPageHero.astro";
 import Icon from "../components/Icon.astro";
 import "../styles/global.css";
 
@@ -12,17 +11,17 @@ const url = (path = "") => `${base}${path.replace(/^\//, "")}`;
 const principles = [
   {
     title: "Vom Anliegen ausgehen",
-    text: "Am Anfang steht nicht ein fertiges Standardpaket, sondern die Frage, was eine Person, ein Team oder ein Unternehmen konkret erreichen möchte.",
+    text: "Wir klären, was Sie persönlich, für Ihr Team oder für Ihr Unternehmen erreichen möchten.",
     icon: "message-circle" as const,
   },
   {
     title: "Expertise passend verbinden",
-    text: "Thema, Zielgruppe und gewünschte Wirkung geben den Rahmen vor. Dazu werden passende fachliche Schwerpunkte und Coaches sichtbar gemacht.",
+    text: "Thema und Zielgruppe helfen, einen geeigneten Coach oder ein passendes Format zu finden.",
     icon: "users" as const,
   },
   {
     title: "Den nächsten Schritt klären",
-    text: "Eine persönliche Ansprechpartnerin begleitet die erste Einordnung und sorgt dafür, dass aus Orientierung ein nachvollziehbarer nächster Schritt wird.",
+    text: "Frau Rappelt begleitet die Abstimmung und bespricht mit Ihnen den nächsten Schritt.",
     icon: "compass" as const,
   },
 ];
@@ -33,64 +32,6 @@ const principles = [
   description="Competence Hub ist ein Angebot von Donner + Partner und verbindet Unternehmen und Privatpersonen mit ausgewählten Coaches, Expertise und passenden Formaten."
 >
   <main class="subpage">
-    <ConnectedPageHero
-      eyebrow="Über uns"
-      title="Verbindung schafft Orientierung."
-      lead="Competence Hub ist ein Angebot von Donner + Partner. Der Hub verbindet Unternehmen und Privatpersonen mit ausgewählten Coaches, passenden fachlichen Zugängen und persönlicher Begleitung."
-      centerLabel="Competence Hub"
-      centerDetail="Anliegen und Expertise verbinden"
-      centerIcon="compass"
-      titleId="about-title"
-      related={[
-        {
-          label: "Unternehmen",
-          detail: "Bedarf einordnen",
-          href: "unternehmen",
-          icon: "building",
-        },
-        {
-          label: "Coaches",
-          detail: "Expertise entdecken",
-          href: "coaches",
-          icon: "users",
-        },
-        {
-          label: "Kontakt",
-          detail: "Persönlich starten",
-          href: "kontakt",
-          icon: "message-circle",
-        },
-      ]}
-    >
-      <div slot="actions" class="actions">
-        <a class="button" href={url("kontakt")}>Bedarf besprechen</a>
-        <a class="button button--ghost" href={url("leistungen")}>Leistungen ansehen</a>
-      </div>
-    </ConnectedPageHero>
-
-    <section class="section-heading" aria-labelledby="about-principles-title">
-      <p class="eyebrow">Die Idee hinter dem Hub</p>
-      <h2 id="about-principles-title">Ein zentraler Zugang zu passender Expertise</h2>
-      <p>
-        Coaching und Entwicklung beginnen häufig mit einer Situation, nicht mit
-        einem fertigen Produktnamen. Der Competence Hub macht deshalb Anliegen,
-        fachliche Perspektiven und mögliche Formate als zusammenhängendes
-        Netzwerk verständlich.
-      </p>
-    </section>
-
-    <section class="feature-grid" aria-label="Arbeitsprinzipien des Competence Hub">
-      {principles.map((principle) => (
-        <article class="feature-card">
-          <span class="feature-card__icon">
-            <Icon name={principle.icon} size={28} />
-          </span>
-          <h2>{principle.title}</h2>
-          <p>{principle.text}</p>
-        </article>
-      ))}
-    </section>
-
     <section
       class="about-contact-person"
       id="ansprechpartnerin"
@@ -102,32 +43,39 @@ const principles = [
           alt="Porträt von Frau Rappelt"
           width="1066"
           height="1600"
-          loading="lazy"
+          decoding="async"
         />
       </figure>
       <div class="about-contact-person__copy">
-        <p class="eyebrow">Persönliche Ansprechpartnerin</p>
-        <h2 id="about-contact-person-title">
-          Frau Rappelt verbindet Anliegen und Netzwerk
-        </h2>
+        <p class="eyebrow">Über uns · Ein Angebot von Donner + Partner</p>
+        <h1 id="about-contact-person-title">Die Menschen hinter dem Competence Hub</h1>
         <p>
-          Frau Rappelt begleitet die erste Abstimmung zwischen
-          Interessierten, Unternehmen und Coaches. Sie hilft dabei, das Anliegen
-          einzuordnen und den Kontakt zu passender Expertise herzustellen.
+          Frau Rappelt ist Ihre persönliche Ansprechpartnerin. Sie hilft Ihnen,
+          Ihr Anliegen einzuordnen und die passende Unterstützung zu finden.
         </p>
         <p>
           Für den Einstieg genügt eine kurze Beschreibung der Situation, der
           Zielgruppe und des gewünschten nächsten Schritts.
         </p>
         <a class="button" href={url("kontakt")}>Bedarf mit Frau Rappelt besprechen</a>
-        <a class="text-link" href={url("leistungen#recruiting")}>Zur Personalvermittlung</a>
+        <a class="text-link" href={url("coaches/")}>Coaches kennenlernen <Icon name="arrow-right" size={18} /></a>
       </div>
+    </section>
+    <section class="about-work" aria-labelledby="about-principles-title">
+      <h2 id="about-principles-title">So arbeiten wir zusammen</h2>
+      <ol role="list">
+        {principles.map((principle) => <li>
+          <Icon name={principle.icon} size={25} />
+          <h3>{principle.title}</h3>
+          <p>{principle.text}</p>
+        </li>)}
+      </ol>
     </section>
 
     <section class="split-panel about-parent">
       <div>
         <p class="eyebrow">Donner + Partner</p>
-        <h2>Ein Angebot mit Verbindung zum Mutterunternehmen</h2>
+        <h2>Der Anbieter hinter dem Competence Hub</h2>
       </div>
       <div>
         <p>
@@ -142,13 +90,16 @@ const principles = [
       </div>
     </section>
 
-    <section class="cta-panel">
-      <div>
-        <p class="eyebrow">Persönlicher Einstieg</p>
-        <h2>Beginnen wir mit Ihrem Anliegen</h2>
-        <p>Eine kurze Beschreibung reicht für die erste gemeinsame Einordnung.</p>
-      </div>
-      <a class="button" href={url("kontakt")}>Bedarf besprechen</a>
-    </section>
   </main>
 </BaseLayout>
+
+<style>
+  h1 { margin: 0 0 .65rem; font-size: 2.8rem; line-height: 1.12; overflow-wrap: anywhere; }
+  .about-work { border-block-start: 1px solid var(--color-line); padding-block: 1.6rem; }
+  .about-work ol { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr)); list-style: none; padding: 0; gap: 1.2rem; }
+  .about-work li { border-block-start: 2px solid var(--color-pantone); padding-block: .75rem; }
+  .about-work :global(svg) { color: var(--color-pantone-deep); }
+  .about-work h3 { margin: .3rem 0; }
+  .about-work p { margin: 0; }
+  @media (max-width: 44rem) { h1 { font-size: 2rem; } }
+</style>

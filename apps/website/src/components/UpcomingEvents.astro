@@ -15,6 +15,7 @@ const { live = false, coachPath = "", calendarHref = "" } = Astro.props;
     </form>
   )}
   <p role="status">Derzeit sind keine Termine veröffentlicht.</p>
+  {!live && <slot name="empty" />}
   {live && <ul class="upcoming-list"></ul>}
   {live && (
     <a href={calendarHref}>Veranstaltungskalender öffnen</a>
