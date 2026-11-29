@@ -81,7 +81,7 @@ test("candidate Apache guards cover legacy direct profile tails and portrait for
   const original = readFileSync(new URL("../public/.htaccess", import.meta.url), "utf8");
   const candidate = withRetiredCoachGuards(original);
   const goneRules = [...candidate.matchAll(/^  RewriteRule (\S+) - \[G,L,NC\]$/gm)];
-  assert.equal(goneRules.length, 2);
+  assert.equal(goneRules.length, 3);
   assert.ok(goneRules.every(({ index }) => index < candidate.indexOf("RewriteCond %{HTTPS}")));
   const rules = goneRules.map(([, rule]) => new RegExp(rule, "i"));
   const retired = ["carolin-hupp", ...slugs, ...Array.from({ length: 6 }, (_, i) => `demoprofil-0${i + 1}`)];
@@ -92,6 +92,9 @@ test("candidate Apache guards cover legacy direct profile tails and portrait for
     for (const tail of ["", ".webp", ".png", ".jpg", ".jpeg"]) {
       assert.ok(rules[1].test(`images/coaches/${slug.toUpperCase()}${tail}`), slug + tail);
     }
+  }
+  for (const legacy of ["login", "login/", "login/coaches/index.html", "prototyp/", "prototyp/kalender/"]) {
+    assert.ok(rules[2].test(legacy), legacy);
   }
   for (const live of ["coaches/", "coaches/christian-galvano/", "coaches/manuela-rodriguez/angebote/ki-kompetenz/",
     "images/coaches/manuela-rodriguez.webp", "images/team/janay-rappelt.jpg", "images/venues/wuerzburg/room-960.webp"]) {
