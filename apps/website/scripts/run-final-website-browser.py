@@ -23,6 +23,11 @@ ROUTES = ("", "unternehmen/", "leistungen/", "coaches/", "coaches/christian-galv
           "livecoaching/", "qualifizierung/", "seminare/", "impressum/", "datenschutz/",
           *(f"coaches/{coach}/angebote/{key}/" for coach, key, *_ in THEMES))
 
+def visit(page, url, *, ready="load"):
+    response = page.goto(url, wait_until=ready)
+    assert response and response.status in (200, 304), (url, response.status if response else None)
+    return response
+
 
 @contextmanager
 def loopback(base, artifact, production):
@@ -46,8 +51,7 @@ def loopback(base, artifact, production):
 def audit_routes(page, base, *, production, output=None):
     audit = {}
     for route in ROUTES:
-        response = page.goto(base + route, wait_until="domcontentloaded")
-        assert response and response.ok, (route, response.status if response else None)
+        visit(page, base + route, ready="domcontentloaded")
         expect(page.locator("main h1")).to_have_count(1)
         expect(page.locator('meta[name="description"]')).to_have_count(1)
         assert page.title().strip()
@@ -80,7 +84,7 @@ def polish(page, base, *, keyboard=False, touch=False, shot=None):
         else:
             control.click()
 
-    assert page.goto(base + "leistungen/#angebotsfinder").ok
+    visit(page, base + "leistungen/#angebotsfinder")
     finder = page.locator("[data-offering-finder]")
     expect(finder.get_by_role("status")).to_have_text("4 passende Angebote")
     assert len(set(finder.locator(".finder-summary-copy").all_text_contents())) == 4
@@ -99,27 +103,27 @@ def polish(page, base, *, keyboard=False, touch=False, shot=None):
     activate(finder.get_by_role("checkbox", name="Rhetorik & Vertrieb"))
     expect(finder.get_by_role("heading", name="Für diese Auswahl ist noch kein Angebot aufgeführt.")).to_be_visible()
     expect(finder.get_by_role("link", name="Bedarf mit Frau Rappelt besprechen")).to_be_visible()
-    assert page.goto(base + "coaches/").ok
+    visit(page, base + "coaches/")
     expect(page.locator("[data-preview-coach]")).to_have_count(2)
     expect(page.locator("[data-directory-refine]")).not_to_have_attribute("open", "")
     activate(page.locator("[data-directory-refine] > summary"))
     page.get_by_role("searchbox", name="Coaches durchsuchen").fill("Galvano")
     expect(page.locator("[data-preview-coach]:visible")).to_have_count(1)
-    assert page.goto(base + "mindforge/").ok
+    visit(page, base + "mindforge/")
     activate(page.get_by_role("link", name="Beratung und Preise für Privatpersonen", exact=True))
     expect(page.locator("#privatpersonen").get_by_text("195 €", exact=True)).to_be_visible()
     await_business = page.get_by_role("link", name="Businesscoaching und Preise für Unternehmen", exact=True)
     activate(await_business)
     expect(page.locator("#unternehmen").get_by_text("1.150 €", exact=True)).to_be_visible()
     expect(page.get_by_role("heading", name=re.compile("kein Therapieangebot"))).to_be_visible()
-    assert page.goto(base + "unternehmen/#assessment-center").ok
+    visit(page, base + "unternehmen/#assessment-center")
     activate(page.get_by_text("Leistungsstufen und Preise", exact=True))
     expect(page.get_by_text("2.500–3.800 €", exact=True)).to_be_visible()
     expect(page.get_by_text("4.500–7.500 €", exact=True)).to_be_visible()
-    assert page.goto(base + "ueber-uns/").ok
+    visit(page, base + "ueber-uns/")
     expect(page.get_by_role("heading", name="Die Menschen hinter dem Competence Hub", exact=True)).to_be_visible()
     expect(page.get_by_role("img", name="Porträt von Frau Rappelt")).to_be_visible()
-    assert page.goto(base + "kalender/").ok
+    visit(page, base + "kalender/")
     expect(page.get_by_text("Derzeit sind keine Termine veröffentlicht.", exact=True)).to_be_visible()
     expect(page.locator(".calendar-theme-list li")).to_have_count(4)
     expect(page.locator(".calendar-orientation").get_by_role("link", name="Mögliche Veranstaltungsorte")).to_be_visible()
@@ -155,13 +159,13 @@ def main():
         PREMIUM["fallback"](browser, base)
         VENUE["no_js"](browser, base)
         page = browser.new_page(java_script_enabled=False, viewport={"width": 390, "height": 900})
-        assert page.goto(base + "leistungen/#angebotsfinder").ok
+        visit(page, base + "leistungen/#angebotsfinder")
         expect(page.locator("[data-finder-entry]:visible")).to_have_count(4)
         expect(page.locator("[data-finder-form]")).to_be_hidden()
         page.close()
         if edge:
             page = browser.new_page(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
-            assert page.goto(base).ok
+            visit(page, base)
             PREMIUM["HUB"]["drag_network"](page, base, args.output, "final")
             page.close()
             PREMIUM["lab_samples"](browser, base, args.output / "live-lab.json")

@@ -18,6 +18,11 @@ ROUTE = "veranstaltungsorte/"
 PREVIEW = runpy.run_path(str(Path(__file__).with_name("run-premium2-browser.py")))
 
 
+def visit(page, url):
+    response = page.goto(url)
+    assert response and response.status in (200, 304), (url, response.status if response else None)
+
+
 def check_images(pictures):
     for picture in pictures.all():
         picture.scroll_into_view_if_needed()
@@ -32,7 +37,7 @@ def check_images(pictures):
 def open_gallery(page, base, *, touch=False, keyboard=False, shot=None, production=False):
     errors = []
     page.on("pageerror", lambda err: errors.append(str(err)))
-    assert page.goto(base + ROUTE).ok
+    visit(page, base + ROUTE)
     expect(page.get_by_role("heading", name="Veranstaltungsorte", exact=True)).to_have_count(1)
     expect(page.get_by_role("heading", name="Würzburg", exact=True)).to_have_count(1)
     expect(page.get_by_role("navigation", name="Standorte", exact=True)).to_have_count(0)
@@ -139,7 +144,7 @@ def open_gallery(page, base, *, touch=False, keyboard=False, shot=None, producti
     expect(page.locator("#contact-request-form").get_by_label("Thema")).to_have_value("Veranstaltungsplanung in Würzburg")
     page.get_by_role("button", name="Entwurf vorbereiten").press("Enter")
     expect(page.get_by_role("textbox", name="Text zum Übernehmen")).to_have_value(re.compile("Veranstaltungsplanung in Würzburg"))
-    assert page.goto(base + "unternehmen/").ok
+    visit(page, base + "unternehmen/")
     teaser = page.locator("[data-venue-teaser]")
     expect(teaser.locator("img")).to_have_count(3)
     expect(page.locator("[data-room-gallery]")).to_have_count(0)
@@ -147,9 +152,9 @@ def open_gallery(page, base, *, touch=False, keyboard=False, shot=None, producti
     expect(teaser.get_by_role("link", name="Veranstaltungsorte entdecken")).to_have_attribute("href", urlparse(base).path + ROUTE)
     if shot:
         teaser.screenshot(path=shot / "unternehmen-nachher.png", animations="disabled")
-    assert page.goto(base + "leistungen/#gruppenformate").ok
+    visit(page, base + "leistungen/#gruppenformate")
     expect(page.locator("#gruppenformate").get_by_role("link", name="Veranstaltungsorte entdecken")).to_be_visible()
-    assert page.goto(base + "coaches/christian-galvano/angebote/neuroleadership/").ok
+    visit(page, base + "coaches/christian-galvano/angebote/neuroleadership/")
     expect(page.get_by_role("link", name="Mögliche Veranstaltungsorte")).to_have_attribute("href", urlparse(base).path + ROUTE)
     assert not errors, errors
 
