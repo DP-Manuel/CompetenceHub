@@ -74,7 +74,7 @@ def polish(page, base, *, keyboard=False, touch=False, shot=None):
         if keyboard:
             control.focus()
             expect(control).to_be_focused()
-            page.keyboard.press("Space" if control.evaluate("node => node.tagName === 'SUMMARY'") else "Enter")
+            page.keyboard.press("Space" if control.evaluate("node => node.matches('summary, input[type=checkbox]')") else "Enter")
         elif touch:
             control.tap()
         else:
@@ -154,6 +154,11 @@ def main():
             page.close()
         PREMIUM["fallback"](browser, base)
         VENUE["no_js"](browser, base)
+        page = browser.new_page(java_script_enabled=False, viewport={"width": 390, "height": 900})
+        assert page.goto(base + "leistungen/#angebotsfinder").ok
+        expect(page.locator("[data-finder-entry]:visible")).to_have_count(4)
+        expect(page.locator("[data-finder-form]")).to_be_hidden()
+        page.close()
         if edge:
             page = browser.new_page(viewport={"width": 1440, "height": 900}, reduced_motion="reduce")
             assert page.goto(base).ok

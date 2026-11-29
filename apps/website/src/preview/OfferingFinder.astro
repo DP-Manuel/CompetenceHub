@@ -186,10 +186,9 @@ const primaryTopics = topics.filter(({ id }) => activeTopics.has(id));
         audience: String(values.get("audience")), format: String(values.get("format")),
         category: values.get("category") as FinderSelection["category"],
         topics: [...new Set([...values.getAll("topic").map(String), ...(availableNeed ? [selectedNeed] : [])])], coach: String(values.get("coach")) };
-      const topicCount = selection.topics.length;
-      activeTopicLabel.textContent = topicCount
-        ? `· ${topicCount} ${topicCount === 1 ? "Thema" : "Themen"} ausgewählt`
-        : selection.category === "all" ? "" : "· 1 Kategorie ausgewählt";
+      const activeAdvanced = values.getAll("topic").length
+        + [selection.audience, selection.format, selection.coach, selection.category].filter((value) => value !== "all").length;
+      activeTopicLabel.textContent = activeAdvanced ? `· ${activeAdvanced} aktiv` : "";
       activeTopicLabel.hidden = !activeTopicLabel.textContent;
       const matches = filterFinder(entries, selection);
       const visible = new Map(matches.slice(0, limit).map((match) => [match.entry.id, match.formats.map((format) => format.id)]));

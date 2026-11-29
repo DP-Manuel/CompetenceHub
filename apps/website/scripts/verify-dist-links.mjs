@@ -113,6 +113,9 @@ for (const sourceFile of htmlFiles) {
 
 for (const file of allFiles) {
   const publicPath = relative(dist, file).split(sep).join("/");
+  if (environment.productionCandidate && /^(?:login|prototyp)\//.test(publicPath)) {
+    failures.push({ source: publicPath, reason: "Legacy placeholder or prototype route in candidate" });
+  }
   const pathLower = publicPath.toLocaleLowerCase("de-DE");
   if (/demoprofil-0[1-6]/.test(pathLower) || excludedSlugs.some((slug) => pathLower.includes(slug))) {
     failures.push({ source: publicPath, reason: "Deferred, paused or demo Coach route/asset in public artifact" });
