@@ -80,12 +80,31 @@ foreach ($requiredFile in @("index.html", "404.html", ".htaccess")) {
 }
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
-[System.IO.Compression.ZipFile]::CreateFromDirectory(
-    $distRoot,
-    $archive,
-    [System.IO.Compression.CompressionLevel]::Optimal,
-    $false
-)
+if ($buildMode -eq "production-candidate") {
+    [string[]]$paths = @(Get-ChildItem -LiteralPath $distRoot -Recurse -Force -File | ForEach-Object {
+        [IO.Path]::GetRelativePath($distRoot, $_.FullName).Replace("\", "/")
+    })
+    [Array]::Sort($paths, [StringComparer]::Ordinal)
+    $zipStream = [IO.File]::Open($archive, [IO.FileMode]::CreateNew)
+    try {
+        $writer = [IO.Compression.ZipArchive]::new($zipStream, [IO.Compression.ZipArchiveMode]::Create, $true)
+        try {
+            foreach ($path in $paths) {
+                $entry = $writer.CreateEntry($path, [IO.Compression.CompressionLevel]::Optimal)
+                $entry.LastWriteTime = [DateTimeOffset]::new(1980, 1, 1, 0, 0, 0, [TimeSpan]::Zero)
+                $fileStream = [IO.File]::OpenRead((Join-Path $distRoot $path))
+                try {
+                    $output = $entry.Open()
+                    try { $fileStream.CopyTo($output) } finally { $output.Dispose() }
+                } finally { $fileStream.Dispose() }
+            }
+        } finally { $writer.Dispose() }
+    } finally { $zipStream.Dispose() }
+} else {
+    [System.IO.Compression.ZipFile]::CreateFromDirectory(
+        $distRoot, $archive, [System.IO.Compression.CompressionLevel]::Optimal, $false
+    )
+}
 
 $zip = [System.IO.Compression.ZipFile]::OpenRead($archive)
 try {
@@ -94,6 +113,16 @@ try {
         if ($requiredEntry -cnotin $entryNames) {
             throw "Website release archive is missing required entry: $requiredEntry"
         }
+    }
+    if ($buildMode -eq "production-candidate") {
+        $fileHashes = foreach ($entry in $zip.Entries) {
+            $stream = $entry.Open()
+            try {
+                $entryHash = (Get-FileHash -InputStream $stream -Algorithm SHA256).Hash.ToLowerInvariant()
+                "$entryHash  $($entry.FullName)"
+            } finally { $stream.Dispose() }
+        }
+        $fileHashes | Set-Content -LiteralPath (Join-Path $OutputDirectory "$artifactBase.files.sha256") -Encoding ascii
     }
 }
 catch {
