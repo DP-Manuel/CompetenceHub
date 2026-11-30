@@ -123,12 +123,14 @@ def create_runtime_app(
     *,
     engine_factory: EngineFactory = create_database_engine,
     local_reservations: bool = False,
+    local_fixture_port: int = 55433,
 ) -> FastAPI:
     if local_reservations:
         database = make_url(settings.database_url)
-        if (database.host, database.port, database.database) != (
-            "127.0.0.1", 55433, "competence_hub_staging"
-        ) or not settings.allowed_origin.startswith("https://127.0.0.1:") or settings.invitation_delivery_enabled:
+        if (not 32768 <= local_fixture_port <= 65535 or local_fixture_port == 55432
+                or (database.host, database.port, database.database) != ("127.0.0.1", local_fixture_port, "competence_hub_staging")
+                or not settings.allowed_origin.startswith("https://127.0.0.1:")
+                or settings.invitation_delivery_enabled):
             raise ValueError("CAL-2 is restricted to the owned local synthetic fixture")
     pilot_reservations = settings.cal2_mode == "synthetic-pilot"
     reservations_enabled = local_reservations or pilot_reservations

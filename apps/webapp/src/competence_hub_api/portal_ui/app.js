@@ -956,8 +956,10 @@ async function loadCalendarTopics() {
   }
 }
 
-function renderCalendarTopicOptions(selected = "") {
+function renderCalendarTopicOptions(selected) {
   const select = byId("calendar-topic");
+  // A topic refresh can finish while the Coach is already editing the form.
+  const preferred = String(selected ?? (byId("calendar-offer-dialog").open ? select.value : ""));
   select.replaceChildren();
   const prompt = document.createElement("option");
   prompt.value = "";
@@ -971,7 +973,7 @@ function renderCalendarTopicOptions(selected = "") {
     option.textContent = topic.name;
     select.append(option);
   });
-  select.value = String(selected || "");
+  select.value = state.calendarTopics.some(topic => String(topic.id) === preferred) ? preferred : "";
   const canCreate = Boolean(
     state.calendarCapabilities?.can_manage_own_offers && state.calendarTopics.length,
   );

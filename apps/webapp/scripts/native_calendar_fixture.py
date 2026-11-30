@@ -56,11 +56,15 @@ def staging_urls(environment):
 
 
 class NativeCalendarFixture:
-    def __init__(self, *, local_container_rehearsal=False):
+    def __init__(self, *, local_container_rehearsal=False, owned_database=None):
         self.app_url, self.owner_url = staging_urls(os.environ)
         self.local_container_rehearsal = local_container_rehearsal
-        if local_container_rehearsal and make_url(self.app_url).port != 55433:
-            raise ValueError("Container rehearsal is restricted to loopback port 55433")
+        if owned_database is not None:
+            if not local_container_rehearsal or not owned_database.owns_connection((self.app_url, self.owner_url)):
+                raise ValueError("Container rehearsal is restricted to its owned loopback database")
+        elif local_container_rehearsal and make_url(self.app_url).port != 55433:
+            raise ValueError("Container rehearsal is restricted to loopback port 55433 without an owned database")
+        self.local_fixture_port = owned_database.port if owned_database is not None else 55433
         self.roles = {"coach": "coach", "coach_two": "coach", "reviewer": "calendar_reviewer",
                       "admin": "admin", "internal": "internal", "contact": "company_contact"}
         self.users = {key: uuid4() for key in self.roles}
@@ -137,7 +141,7 @@ class NativeCalendarFixture:
                 recovery_hmac_keys={"native-ui": secrets.token_bytes(32)}, recovery_hmac_active_key_version="native-ui",
             )
         app = create_runtime_app(replace(settings, allowed_origin=f"https://127.0.0.1:{port}"),
-                                 local_reservations=local_reservations)
+                                 local_reservations=local_reservations, local_fixture_port=self.local_fixture_port)
         app.state.clock = lambda: self.now
         original_lifespan = app.router.lifespan_context
 

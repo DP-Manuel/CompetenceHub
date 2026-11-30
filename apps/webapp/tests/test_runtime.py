@@ -125,7 +125,7 @@ async def test_requests_requires_a_synthetic_runtime_and_schema(monkeypatch, mod
     base = runtime_settings()
     local = mode in {"local", "local_override"}
     if local:
-        url = base.database_url.replace(":5432/", ":55433/")
+        url = base.database_url.replace(":5432/", ":58765/")
         if mode == "local_override":
             url += "?host=127.0.0.2"
         base = replace(base, database_url=url, allowed_origin="https://127.0.0.1:8447")
@@ -141,7 +141,8 @@ async def test_requests_requires_a_synthetic_runtime_and_schema(monkeypatch, mod
     monkeypatch.setattr(runtime, "_customer_schema_ready", AsyncMock(return_value=True))
     monkeypatch.setattr(runtime, "_request_schema_ready", schema_check)
 
-    app = create_runtime_app(base, engine_factory=lambda _url: engine, local_reservations=local)
+    app = create_runtime_app(base, engine_factory=lambda _url: engine, local_reservations=local,
+                             local_fixture_port=58765)
     assert app.state.coaching_request_repository is None
     async with app.router.lifespan_context(app):
         assert isinstance(app.state.coaching_request_repository, CoachingRequestRepository) is enabled
@@ -151,6 +152,16 @@ async def test_requests_requires_a_synthetic_runtime_and_schema(monkeypatch, mod
     assert engine.disposed
     assert schema_check.await_count == int(mode in {"local", "pilot"})
     assert pilot_check.await_count == int(mode == "pilot")
+
+
+@pytest.mark.parametrize("db_port, fixture_port", [(58766, 58765), (55432, 55432), (5432, 5432)])
+def test_local_runtime_never_uses_mismatched_or_reserved_fixture_port(db_port, fixture_port):
+    base = runtime_settings()
+    settings = replace(base, database_url=base.database_url.replace(":5432/", f":{db_port}/"),
+                       allowed_origin="https://127.0.0.1:8447")
+    with pytest.raises(ValueError, match="owned local synthetic fixture"):
+        create_runtime_app(settings, engine_factory=lambda _url: pytest.fail("No database connection allowed"),
+                           local_reservations=True, local_fixture_port=fixture_port)
 
 
 @pytest.mark.anyio

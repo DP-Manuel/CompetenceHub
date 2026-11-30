@@ -17,8 +17,8 @@ Vordergrund-Desktop; NVDA und Windows-Sprachausgabe wurden nicht gestartet.
   Fenster Reviewer, Admin, Coach, Firma A und Firma B geöffnet. Der
   [Ablauf der V2-Vorführung](2026-11-21-v2-next-level.md#gemeinsame-vorführung)
   beschreibt Rollen und Testdaten. Die Demo gibt keine Anmeldedaten aus.
-  Nicht abmelden oder eine zweite Demo starten. Den gemeinsamen Docker-Port
-  `55433` nicht anfassen. Fehlt die passende laufende Demo, `BLOCKED`
+  Nicht abmelden oder eine zweite Demo starten. Keine Docker-Ports manuell
+  setzen. Fehlt die passende laufende Demo, `BLOCKED`
   notieren und nicht auf VPS oder Staging ausweichen.
 - Nur in den bereitgestellten Loopback-Fenstern arbeiten; bei unbekannter
   Herkunft oder TLS-Warnung stoppen. Keine Kennwörter, MFA-/Recovery-Codes

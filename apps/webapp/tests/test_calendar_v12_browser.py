@@ -88,6 +88,31 @@ def test_source_clean_and_dirty_cancel_with_one_confirmation():
         expect(page.locator('#open-calendar-offer-dialog')).to_be_focused()
 
 
+@pytest.mark.parametrize("still_authorized", [True, False])
+def test_calendar_topic_refresh_respects_in_progress_selection(still_authorized):
+    with browser_site() as (page, base, _):
+        create = page.locator("#open-calendar-offer-dialog")
+        expect(create).to_be_enabled()
+        topics = page.locator("#calendar-topic")
+        original_id = topics.locator("option").nth(1).get_attribute("value")
+        held = []
+        page.route("**/api/v1/portal/calendar/topics", lambda route: held.append(route))
+        # Re-enter Calendar while the mock's single-area navigation is hidden.
+        navigation = page.locator('#portal-navigation [data-portal-area="coach-calendar"]')
+        with page.expect_request("**/api/v1/portal/calendar/topics"):
+            navigation.evaluate("button => button.click()")
+        create.click()
+        topics.select_option(original_id)
+        page.locator("#calendar-title").fill("Demo bleibt erhalten")
+        with page.expect_response("**/api/v1/portal/calendar/offers"):
+            held[0].fulfill(json={"items": [{"id": original_id, "name": "Demo nach Aktualisierung"}]
+                                  if still_authorized else []})
+        expect(topics).to_have_value(original_id if still_authorized else "")
+        expect(page.locator("#calendar-title")).to_have_value("Demo bleibt erhalten")
+        if not still_authorized:
+            expect(topics.locator("option")).to_have_text("Kein freigegebenes Thema vorhanden")
+
+
 def test_v12_fourteen_real_browser_cases():
     from calendar_v12_acceptance import exercise
     from vps_pilot_acceptance import zoom_profile

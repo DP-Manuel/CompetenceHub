@@ -14,9 +14,12 @@ ENV_NAMES = ("COMPETENCE_HUB_TEST_APP_DATABASE_URL", "COMPETENCE_HUB_TEST_MIGRAT
 
 
 class LocalCalendarPostgres:
-    def __init__(self):
+    def __init__(self, *, automatic_port=False):
         self.container = None
         self.volume = None
+        self.automatic_port = automatic_port
+        self.port = None
+        self._urls = None
         self.volume_removed = False
         self.removed = False
 
@@ -31,11 +34,19 @@ class LocalCalendarPostgres:
         return self.command("exec", "-i", self.container, "psql", "-X", "-q", "-v", "ON_ERROR_STOP=1",
                             "-U", "postgres", "-d", database, data=content).stdout
 
+    def verify_binding(self):
+        binding = self.command("port", self.container, "5432/tcp").stdout.strip()
+        if binding != f"127.0.0.1:{self.port}":
+            raise RuntimeError("Owned PostgreSQL requires exactly its allocated IPv4 loopback binding")
+
     def __enter__(self):
         if any(name in os.environ for name in ENV_NAMES):
             raise RuntimeError("Refusing existing database configuration; no value was inspected")
         with socket.socket() as probe:
-            probe.bind(("127.0.0.1", 55433))
+            probe.bind(("127.0.0.1", 0 if self.automatic_port else 55433))
+            self.port = probe.getsockname()[1]
+        if not 32768 <= self.port <= 65535 or self.port == 55432:
+            raise RuntimeError("Unsafe or unexpected owned PostgreSQL port")
         self.command("image", "inspect", "postgres:16-bookworm", "--format", "{{.Id}}")
         try:
             name = "competence-hub-cal1-pilot-" + uuid4().hex
@@ -46,13 +57,17 @@ class LocalCalendarPostgres:
                 raise RuntimeError("Owned volume identity unconfirmed")
             self.volume = name
             environment = {**os.environ, "POSTGRES_PASSWORD": secrets.token_urlsafe(48)}
-            result = self.command("run", "--detach", "--name", "competence-hub-cal1-pilot-" + uuid4().hex,
-                "--label", "competence-hub.scope=local-synthetic-calendar", "--publish", "127.0.0.1:55433:5432",
+            # Store the selected port in Docker, so a restart cannot reassign it.
+            result = self.command("create", "--pull=never", "--name", "competence-hub-cal1-pilot-" + uuid4().hex,
+                "--label", "competence-hub.scope=local-synthetic-calendar", "--publish",
+                f"127.0.0.1:{self.port}:5432",
                 "--env", "POSTGRES_PASSWORD", "--mount", f"type=volume,source={self.volume},target=/var/lib/postgresql/data", "postgres:16-bookworm",
                 environment=environment)
             self.container = result.stdout.strip()
             if not re.fullmatch(r"[a-f0-9]{64}", self.container):
                 raise RuntimeError("Owned container identity was not confirmed")
+            self.command("start", self.container)
+            self.verify_binding()
             for _ in range(60):
                 # The image's temporary init server accepts Unix sockets before
                 # initialization finishes. Only the final server listens on TCP.
@@ -69,14 +84,16 @@ class LocalCalendarPostgres:
                 self.sql(files[0].read_text(encoding="utf8"))
             passwords = [secrets.token_hex(32), secrets.token_hex(32)]
             self.sql(f"ALTER ROLE competence_hub_app PASSWORD '{passwords[0]}'; ALTER ROLE competence_hub_migrator PASSWORD '{passwords[1]}';", "postgres")
-            for name, role, password in zip(ENV_NAMES, ("competence_hub_app", "competence_hub_migrator"), passwords):
-                os.environ[name] = f"postgresql+asyncpg://{role}:{password}@127.0.0.1:55433/competence_hub_staging"
+            self._urls = tuple(f"postgresql+asyncpg://{role}:{password}@127.0.0.1:{self.port}/competence_hub_staging"
+                               for role, password in zip(("competence_hub_app", "competence_hub_migrator"), passwords))
+            os.environ.update(zip(ENV_NAMES, self._urls))
             return self
         except BaseException:
             self.__exit__(None, None, None)
             raise
 
     def __exit__(self, *_):
+        self._urls = None
         for name in ENV_NAMES:
             os.environ.pop(name, None)
         if self.container and re.fullmatch(r"[a-f0-9]{64}", self.container):
@@ -90,12 +107,16 @@ class LocalCalendarPostgres:
             if not self.volume_removed:
                 raise RuntimeError("Owned local PostgreSQL volume cleanup unconfirmed")
 
+    def owns_connection(self, urls):
+        return self._urls is not None and urls == self._urls
+
     def restart(self):
         if not self.container or not self.volume:
             raise RuntimeError("Owned persistent fixture required")
         self.command("restart", self.container)
         for _ in range(60):
             if self.command("exec", self.container, "pg_isready", "-h", "127.0.0.1", "-U", "postgres", allow_failure=True).returncode == 0:
+                self.verify_binding()
                 return
             time.sleep(.5)
         raise RuntimeError("Owned PostgreSQL restart unconfirmed")

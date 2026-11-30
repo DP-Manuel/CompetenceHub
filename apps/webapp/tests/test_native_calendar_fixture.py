@@ -1,7 +1,7 @@
 import pytest
 from datetime import UTC, datetime, timedelta
 
-from scripts.native_calendar_fixture import staging_urls, public_query_window
+from scripts.native_calendar_fixture import NativeCalendarFixture, staging_urls, public_query_window
 from competence_hub_api.portal.calendar import validate_public_calendar_window
 
 
@@ -48,3 +48,18 @@ def test_native_fixture_rejects_wrong_host_database_role_driver_password_options
 def test_native_fixture_never_falls_back_to_secret_files_or_default_credentials():
     with pytest.raises(ValueError):
         staging_urls({})
+
+
+def test_automatic_rehearsal_requires_exact_owned_connections(monkeypatch):
+    from types import SimpleNamespace
+    values = {name: value.replace(":55432/", ":58765/") for name, value in urls().items()}
+    for name, value in values.items():
+        monkeypatch.setenv(name, value)
+    with pytest.raises(ValueError, match="without an owned database"):
+        NativeCalendarFixture(local_container_rehearsal=True)
+    db = SimpleNamespace(port=58765, owns_connection=lambda connections: connections == tuple(values.values()))
+    assert NativeCalendarFixture(local_container_rehearsal=True, owned_database=db).local_fixture_port == 58765
+    name = next(iter(values))
+    monkeypatch.setenv(name, values[name].replace(":synthetic@", ":invalid@"))
+    with pytest.raises(ValueError, match="owned loopback database"):
+        NativeCalendarFixture(local_container_rehearsal=True, owned_database=db)

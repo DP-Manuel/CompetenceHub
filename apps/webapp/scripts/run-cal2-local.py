@@ -21,7 +21,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.exc import SQLAlchemyError
 
 from cal1_pilot_acceptance import qa
-from calendar_v12_acceptance import fill_datetime
+from calendar_v12_acceptance import disclose, fill_datetime
 from local_calendar_postgres import LocalCalendarPostgres
 from local_platform_website import SYNTHETIC_PROFILE, attach_website, build_website
 from native_calendar_fixture import NativeCalendarFixture
@@ -341,10 +341,11 @@ def create_offer(coach, reviewer, fixture, title, day, capacity, threshold, *, v
     return created.json()["id"], draft
 
 
-def publish_workshop_in_browser(coach, reviewer, base, fixture):
-    title = "Demo-Workshop über zwei Tage"
+def publish_workshop_in_browser(coach, reviewer, base, fixture, *, request_changes=False):
+    title = "Demo-Workshop zur Überarbeitung" if request_changes else "Demo-Workshop über zwei Tage"
     berlin = ZoneInfo("Europe/Berlin")
-    start = (fixture.now.astimezone(berlin) + timedelta(days=8)).replace(hour=10, minute=15, second=0, microsecond=0)
+    start = (fixture.now.astimezone(berlin) + timedelta(days=38 if request_changes else 8)).replace(
+        hour=10, minute=15, second=0, microsecond=0)
     end = start + timedelta(days=1, hours=2)
     coach.locator("#open-calendar-offer-dialog").click()
     coach.locator("#calendar-title").fill(title)
@@ -378,11 +379,41 @@ def publish_workshop_in_browser(coach, reviewer, base, fixture):
     keyboard_activate(reviewer, review_card.get_by_role("button", name="Angebot prüfen", exact=True))
     dialog = reviewer.locator("#calendar-review-dialog")
     expect(dialog).to_contain_text(title)
+    if request_changes:
+        dialog.get_by_label("Änderungen anfordern", exact=True).check()
+        note = dialog.get_by_role("textbox", name="Gewünschte Änderung beschreiben (Pflichtfeld)", exact=True)
+        expect(note).to_be_visible()
+        expect(note).to_have_attribute("required", "")
+        note.fill("Demo: Bitte die Kurzbeschreibung präzisieren.")
+        keyboard_activate(reviewer, dialog.get_by_role("button", name="Entscheidung speichern", exact=True))
+        expect(dialog).to_be_hidden()
+        assert coach.request.get(public).status == 404
+        with coach.expect_response(lambda response: response.url == base + CAL
+                                   and response.request.method == "GET"):
+            coach.reload()
+        expect(coach.locator("#coach-calendar-loading")).to_be_hidden()
+        expect(card).to_contain_text("Änderung angefordert")
+        keyboard_activate(coach, card.get_by_role("button", name="Neue Revision bearbeiten", exact=True))
+        disclose(coach, "description")
+        coach.locator("#calendar-summary").fill("Demo: Präzisierte Kurzbeschreibung")
+        keyboard_activate(coach, coach.locator("#save-calendar-offer"))
+        expect(coach.locator("#calendar-offer-dialog")).to_be_hidden()
+        keyboard_activate(coach, card.get_by_role("button", name="Zur Prüfung einreichen", exact=True))
+        expect(card).to_contain_text("Zur Prüfung eingereicht")
+        assert coach.request.get(public).status == 404
+        reviewer.reload()
+        keyboard_activate(reviewer, assigned)
+        expect(review_card).to_be_visible()
+        keyboard_activate(reviewer, review_card.get_by_role("button", name="Angebot prüfen", exact=True))
     dialog.get_by_label("Veröffentlichen", exact=True).check()
     keyboard_activate(reviewer, dialog.get_by_role("button", name="Entscheidung speichern", exact=True))
     expect(dialog).to_be_hidden()
     result = coach.request.get(public)
     assert result.ok and result.json()["title"] == title
+    if request_changes:
+        assert result.json()["summary"] == "Demo: Präzisierte Kurzbeschreibung"
+        check("Reviewer requests changes; only the second, approved revision becomes public", True)
+        return
     check("Browser Coach draft and submission remain private until Reviewer publishes the two-day workshop", True)
     coach.locator("#refresh-pilot-overview").click()
     shortcut = coach.get_by_role("button", name=f"Angebot in der Liste anzeigen: {title}", exact=True)
@@ -418,12 +449,14 @@ def assert_layout(page):
 
 def keyboard_activate(page, control):
     control.scroll_into_view_if_needed()
+    control.focus()
+    control.evaluate("node => node.scrollIntoView({block:'center', inline:'nearest', behavior:'instant'})")
+    expect(control).to_be_focused()
     assert control.evaluate("""node => {
       const bounds = node.getBoundingClientRect();
       const hit = document.elementFromPoint(bounds.left + bounds.width / 2, bounds.top + bounds.height / 2);
       return hit === node || node.contains(hit);
     }"""), "Control center is covered"
-    control.focus()
     page.keyboard.press("Space" if control.get_attribute("type") == "checkbox" else "Enter")
 
 
@@ -797,7 +830,7 @@ def verify_pilot_runtime(db, fixture):
                        allowed_origin="https://localhost:8447", cal2_mode="synthetic-pilot")
 
     def fixture_engine(_):
-        return create_database_engine(private_url.set(port=55433).render_as_string(hide_password=False))
+        return create_database_engine(private_url.set(port=db.port).render_as_string(hide_password=False))
 
     with TestClient(create_runtime_app(settings, engine_factory=fixture_engine)) as client:
         assert client.get("/api/v1/calendar/journey").json() == {
@@ -900,7 +933,7 @@ def demo(db, application, start, pw):
 
 
 def run(db, verify, website):
-    fixture = NativeCalendarFixture(local_container_rehearsal=True)
+    fixture = NativeCalendarFixture(local_container_rehearsal=True, owned_database=db)
     fixture.roles["contact_two"] = "company_contact"
     fixture.users["contact_two"] = uuid4()
     fixture.emails["contact_two"] = f"synthetic-cal2-{fixture.users['contact_two'].hex}@example.invalid"
@@ -990,6 +1023,12 @@ def run(db, verify, website):
                       and item["responsible_user_id"] == str(fixture.users["reviewer"])
                       and {note["body"] for note in item["notes"]} == {INTERNAL_NOTE, COACH_NOTE}
                       and len(item["audit"]) == 6)
+                coach, reviewer = start(browser, base, "coach"), start(browser, base, "reviewer")
+                publish_workshop_in_browser(coach, reviewer, base, fixture, request_changes=True)
+                assert reviewer.request.get(base + request_path).status == 200
+                fixture.remove_role("reviewer")
+                check("Removing the Reviewer role revokes the open session's access to the request",
+                      reviewer.request.get(base + request_path).status in (401, 403))
             finally:
                 browser.close()
 
@@ -1009,11 +1048,21 @@ def run(db, verify, website):
           ledger == audit and ledger > 0 and outbox == 0 and not external and not errors)
     verify_pilot_runtime(db, fixture)
 
+    async def verify_ledger_and_tables(connection):
+        versions = (await connection.execute(text(
+            "SELECT version FROM competence_hub.schema_migrations ORDER BY version"
+        ))).scalars().all()
+        tables = await connection.scalar(text("SELECT count(*) FROM pg_tables WHERE schemaname = 'competence_hub'"))
+        return versions == [f"{number:04d}" for number in range(1, 14)] and tables == 50
+
+    check("Owned PostgreSQL 16 schema ledger 0001–0013 and 50 tables verified",
+          fixture.database(verify_ledger_and_tables))
+
 
 if __name__ == "__main__":
     if sys.argv[1:] not in ([], ["--verify"]):
         raise SystemExit("Usage: run-cal2-local.py [--verify]")
-    db = LocalCalendarPostgres()
+    db = LocalCalendarPostgres(automatic_port=True)
     try:
         with tempfile.TemporaryDirectory(prefix="competence-hub-v2-platform-") as work:
             website = Path(work) / "website"
