@@ -6,6 +6,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection, AsyncEngine
 
 from competence_hub_api.portal.calendar import (
+    CalendarCoach,
     CalendarDraft,
     CalendarIdempotencyConflictError,
     CalendarOfferDetail,
@@ -187,6 +188,30 @@ _VISIBLE_TOPICS = text(
     JOIN competence_hub.coaches AS coach ON coach.id = coach_topic.coach_id
     WHERE topic.active
       AND (:allow_any_coach OR coach.portal_user_id = :actor_user_id)
+    ORDER BY topic.name, topic.id
+    """
+)
+
+_AUTHOR_COACHES = text(
+    """
+    SELECT coach.id, coach.display_name
+    FROM competence_hub.coaches AS coach
+    WHERE EXISTS (
+        SELECT 1
+        FROM competence_hub.coach_topics AS coach_topic
+        JOIN competence_hub.topics AS topic ON topic.id = coach_topic.topic_id
+        WHERE coach_topic.coach_id = coach.id AND topic.active
+    )
+    ORDER BY coach.display_name, coach.id
+    """
+)
+
+_TOPICS_FOR_COACH = text(
+    """
+    SELECT topic.id, topic.name
+    FROM competence_hub.topics AS topic
+    JOIN competence_hub.coach_topics AS coach_topic ON coach_topic.topic_id = topic.id
+    WHERE coach_topic.coach_id = :coach_id AND topic.active
     ORDER BY topic.name, topic.id
     """
 )
@@ -435,6 +460,16 @@ class PostgresCalendarRepository:
     def __init__(self, engine: AsyncEngine, *, reservation_checks: bool = False) -> None:
         self._engine = engine
         self._reservation_checks = reservation_checks
+
+    async def list_author_coaches(self) -> tuple[CalendarCoach, ...]:
+        async with self._engine.connect() as connection:
+            rows = (await connection.execute(_AUTHOR_COACHES)).mappings().all()
+        return tuple(CalendarCoach(id=row["id"], display_name=row["display_name"]) for row in rows)
+
+    async def list_topics_for_coach(self, *, coach_id: UUID) -> tuple[CalendarTopic, ...]:
+        async with self._engine.connect() as connection:
+            rows = (await connection.execute(_TOPICS_FOR_COACH, {"coach_id": coach_id})).mappings().all()
+        return tuple(CalendarTopic(id=row["id"], name=row["name"]) for row in rows)
 
     async def list_topics(
         self,

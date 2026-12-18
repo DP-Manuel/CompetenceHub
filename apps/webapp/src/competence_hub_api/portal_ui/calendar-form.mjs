@@ -105,9 +105,80 @@ export function fieldMessage(field, code, data, now = new Date()) {
   };
   return messages[field] || `Bitte korrigieren Sie Datum und Uhrzeit, z. B. ${example}.`;
 }
+function createCoachSelection(form) {
+  const topic = form.querySelector("#calendar-topic");
+  const field = document.createElement("div");
+  field.className = "field";
+  field.hidden = true;
+  const label = document.createElement("label");
+  label.htmlFor = "calendar-coach";
+  label.textContent = "Coach *";
+  const select = document.createElement("select");
+  select.id = label.htmlFor;
+  select.name = "coach_id";
+  const assigned = document.createElement("span");
+  const status = document.createElement("p");
+  status.setAttribute("role", "status");
+  status.hidden = true;
+  field.append(label, select, assigned, status);
+  topic.closest(".field").before(field);
+
+  let configuration = null, generation = 0;
+  function setTopics(items, prompt, preferred = "") {
+    topic.replaceChildren(new Option(prompt, ""), ...items.map(item => new Option(item.name, item.id)));
+    topic.value = items.some(item => item.id === preferred) ? preferred : "";
+  }
+  async function load(coachId, preferred) {
+    const request = ++generation;
+    status.hidden = true;
+    status.textContent = "";
+    if (!coachId) {
+      setTopics([], "Zuerst Coach ausw\u00e4hlen");
+      return;
+    }
+    setTopics([], "Themen werden geladen");
+    try {
+      const items = await configuration.loadTopics(coachId);
+      if (request !== generation) return;
+      setTopics(items, items.length ? "Thema ausw\u00e4hlen" : "Keine freigegebenen Themen", preferred);
+    } catch {
+      if (request !== generation) return;
+      setTopics([], "Keine Themen verf\u00fcgbar");
+      status.textContent = "Themen konnten nicht geladen werden. Bitte erneut versuchen.";
+      status.hidden = false;
+    }
+  }
+  select.addEventListener("change", () => {
+    if (configuration && !configuration.fixedCoach) void load(select.value);
+  });
+  return {
+    control: select,
+    required: () => Boolean(configuration && !configuration.fixedCoach),
+    selectedId: () => configuration && !configuration.fixedCoach ? select.value : "",
+    configure(next = null) {
+      generation++;
+      if (!next && configuration) topic.replaceChildren();
+      configuration = next;
+      const fixed = next?.fixedCoach;
+      field.hidden = !next;
+      select.hidden = label.hidden = Boolean(fixed);
+      select.required = Boolean(next && !fixed);
+      assigned.hidden = !fixed;
+      assigned.textContent = fixed ? `Coach: ${fixed.display_name}` : "";
+      status.hidden = true;
+      status.textContent = "";
+      select.replaceChildren(new Option("Coach ausw\u00e4hlen", ""),
+        ...(next?.coaches ?? []).map(item => new Option(item.display_name, item.id)));
+      select.value = "";
+      if (next) return load(fixed?.id, next.topicId);
+    },
+  };
+}
+
 export function createCalendarForm(form) {
   let originals = {};
   const controls = {};let shown=[],rendered='';
+  const coachSelection = createCoachSelection(form);
   const scheduling=form.querySelector('#calendar-scheduling'), description=form.querySelector('#calendar-description');
   const datePanel=form.querySelector('#calendar-date-panel');
   const descriptionInput=form.querySelector('#calendar-summary');
@@ -147,6 +218,9 @@ export function createCalendarForm(form) {
   }
   function validate() {
     const result=draftValues(values(),originals),parts=[];
+    if (coachSelection.required() && !coachSelection.selectedId()) {
+      result.errors.unshift({field:"coach_id",code:"required"});
+    }
     for(const field of dates) {
       const {input,hours,minutes}=controls[field];
       if(!dateOnly(input.value))parts.push({field,code:'date_format',part:'date'});
@@ -157,6 +231,7 @@ export function createCalendarForm(form) {
     return {...result,errors:[...result.errors,...parts]};
   }
   function control(error) {
+    if (error.field === "coach_id") return coachSelection.control;
     const choice=controls[error.field];
     if(choice && error.part==='hour')return choice.hours;
     if(choice && error.part==='minute')return choice.minutes;
@@ -165,6 +240,7 @@ export function createCalendarForm(form) {
     return form.querySelector('#'+fields[error.field]);
   }
   function shortMessage({field,code,part}) {
+    if(field==='coach_id')return 'Bitte Coach ausw\u00e4hlen.';
     if(part==='hour')return 'Bitte Stunde wählen.';
     if(part==='minute')return 'Bitte Minute wählen.';
     if(code==='date_format')return 'Bitte ein gültiges Datum wählen.';
@@ -190,7 +266,8 @@ export function createCalendarForm(form) {
   }
   const errorSignature=errors=>JSON.stringify(errors.map(error=>[error.field,error.code,error.part||'',shortMessage(error)]));
   function show(errors,focus=true) {
-    clearDOM();shown=errors.filter(error=>error && Object.hasOwn(fields,error.field));rendered=errorSignature(shown);const data=values();
+    clearDOM();shown=errors.filter(error=>error && (Object.hasOwn(fields,error.field)
+      || (error.field === "coach_id" && coachSelection.required())));rendered=errorSignature(shown);const data=values();
     for (const error of shown) {
       const {field,code}=error,input=control(error);
       if (input.getAttribute("aria-invalid") === "true") continue;
@@ -236,8 +313,10 @@ export function createCalendarForm(form) {
   }
   form.addEventListener('input',edited);form.addEventListener('change',edited);
   return {show,hidePicker:picker.hide,refresh,values,
+    configureCoachSelection:coachSelection.configure, selectedCoachId:coachSelection.selectedId,
     clear(){shown=[];rendered='';clearDOM();const summary=form.querySelector('#calendar-offer-error');if(summary.dataset.calendarValidation){summary.hidden=true;summary.textContent='';delete summary.dataset.calendarValidation;}},
     reset(draft = {}) {this.clear();originals={};picker.hide();
+      coachSelection.configure();
       controls.ends_at.input.closest('.field').after(datePanel);
       scheduling.open=false;description.open=false;
       for (const field of dates) {

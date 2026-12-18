@@ -9,6 +9,7 @@ from competence_hub_api.auth.session_repository import SessionPrincipal
 CALENDAR_FORMATS = frozenset({"online", "praesenz", "hybrid"})
 CALENDAR_OWNER_ROLES = frozenset({"admin", "coach"})
 CALENDAR_REVIEW_ROLES = frozenset({"admin", "calendar_reviewer"})
+OPERATIONS_EDITOR_ROLE = "operations_editor"
 
 
 class CalendarAccessDeniedError(RuntimeError):
@@ -109,6 +110,12 @@ class CalendarTopic:
 
 
 @dataclass(frozen=True)
+class CalendarCoach:
+    id: UUID
+    display_name: str
+
+
+@dataclass(frozen=True)
 class PublicCalendarOffer:
     id: UUID
     coach_display_name: str
@@ -143,6 +150,12 @@ class UpcomingEvent:
 
 
 class CalendarRepository(Protocol):
+    async def list_author_coaches(self) -> tuple[CalendarCoach, ...]: ...
+
+    async def list_topics_for_coach(
+        self, *, coach_id: UUID
+    ) -> tuple[CalendarTopic, ...]: ...
+
     async def list_topics(
         self,
         *,
@@ -258,12 +271,22 @@ class CalendarRepository(Protocol):
 
 
 class CalendarService:
-    def __init__(self, repository: CalendarRepository) -> None:
+    def __init__(
+        self, repository: CalendarRepository, *, operations_editor_enabled: bool = False
+    ) -> None:
         self._repository = repository
+        self._operations_editor_enabled = operations_editor_enabled
 
-    @staticmethod
-    def capabilities(actor: SessionPrincipal) -> dict[str, bool]:
-        roles = set(actor.roles)
+    def capabilities(self, actor: SessionPrincipal) -> dict[str, bool]:
+        roles = self._calendar_roles(actor)
+        if OPERATIONS_EDITOR_ROLE in roles:
+            return {
+                "can_prepare_offers_across_coaches": True,
+                "can_manage_own_offers": False,
+                "can_review_offers": False,
+                "can_administer_offers": False,
+                "can_withdraw_offers": False,
+            }
         can_manage = bool(roles.intersection(CALENDAR_OWNER_ROLES))
         can_review = bool(roles.intersection(CALENDAR_REVIEW_ROLES))
         if not can_manage and not can_review:
@@ -274,10 +297,21 @@ class CalendarService:
             "can_administer_offers": "admin" in roles,
         }
 
+    async def list_author_coaches(self, *, actor: SessionPrincipal) -> tuple[CalendarCoach, ...]:
+        if not self.capabilities(actor).get("can_prepare_offers_across_coaches"):
+            raise CalendarAccessDeniedError("calendar operations editor required")
+        return await self._repository.list_author_coaches()
+
     async def list_topics(
-        self, *, actor: SessionPrincipal
+        self, *, actor: SessionPrincipal, coach_id: UUID | None = None
     ) -> tuple[CalendarTopic, ...]:
         capabilities = self.capabilities(actor)
+        if capabilities.get("can_prepare_offers_across_coaches"):
+            if coach_id is None:
+                raise ValueError("coach_id is required for operations editor topics")
+            return await self._repository.list_topics_for_coach(coach_id=coach_id)
+        if coach_id is not None:
+            raise CalendarAccessDeniedError("explicit coach topic scope is editor-only")
         return await self._repository.list_topics(
             actor_user_id=actor.user_id,
             allow_any_coach=capabilities["can_administer_offers"],
@@ -292,15 +326,15 @@ class CalendarService:
         draft: CalendarDraft,
         now: datetime,
     ) -> CalendarOfferDetail:
-        is_admin = _require_owner(actor)
-        if coach_id is not None and not is_admin:
-            raise CalendarAccessDeniedError("only admin may select a coach")
-        if is_admin and coach_id is None and "coach" not in actor.roles:
-            raise ValueError("coach_id is required for a non-coach admin")
+        allow_any = self._require_author(actor)
+        if coach_id is not None and not allow_any:
+            raise CalendarAccessDeniedError("explicit coach selection is not allowed")
+        if allow_any and coach_id is None and "coach" not in actor.roles:
+            raise ValueError("coach_id is required for cross-coach creation")
         normalized = normalize_calendar_draft(draft, now=now)
         return await self._repository.create_offer(
             actor_user_id=actor.user_id,
-            allow_any_coach=is_admin,
+            allow_any_coach=allow_any,
             requested_coach_id=coach_id,
             client_request_id=client_request_id,
             draft=normalized,
@@ -313,7 +347,10 @@ class CalendarService:
         actor: SessionPrincipal,
         offer_id: UUID,
     ) -> CalendarOfferDetail | None:
-        allow_any = _require_calendar_reader(actor)
+        capabilities = self.capabilities(actor)
+        allow_any = capabilities["can_review_offers"] or bool(
+            capabilities.get("can_prepare_offers_across_coaches")
+        )
         return await self._repository.get_offer(
             actor_user_id=actor.user_id,
             allow_any_coach=allow_any,
@@ -327,13 +364,13 @@ class CalendarService:
         coach_id: UUID | None,
         limit: int,
     ) -> tuple[CalendarOfferDetail, ...]:
-        is_admin = _require_owner(actor)
-        if coach_id is not None and not is_admin:
-            raise CalendarAccessDeniedError("only admin may filter by coach")
+        allow_any = self._require_author(actor)
+        if coach_id is not None and not allow_any:
+            raise CalendarAccessDeniedError("explicit coach filter is not allowed")
         _validate_limit(limit)
         return await self._repository.list_offers(
             actor_user_id=actor.user_id,
-            allow_any_coach=is_admin,
+            allow_any_coach=allow_any,
             requested_coach_id=coach_id,
             limit=limit,
         )
@@ -344,7 +381,7 @@ class CalendarService:
         actor: SessionPrincipal,
         limit: int,
     ) -> tuple[CalendarOfferDetail, ...]:
-        _require_reviewer(actor)
+        self._require_reviewer(actor)
         _validate_limit(limit)
         return await self._repository.list_review_queue(limit=limit)
 
@@ -354,7 +391,9 @@ class CalendarService:
         actor: SessionPrincipal,
         detail: CalendarOfferDetail,
     ) -> CalendarReviewDecision | None:
-        roles = set(actor.roles)
+        roles = self._calendar_roles(actor)
+        if OPERATIONS_EDITOR_ROLE in roles:
+            return None
         can_review = bool(roles.intersection(CALENDAR_REVIEW_ROLES))
         if not can_review and "coach" not in roles:
             raise CalendarAccessDeniedError("calendar role required")
@@ -444,11 +483,11 @@ class CalendarService:
         draft: CalendarDraft,
         now: datetime,
     ) -> CalendarOfferDetail:
-        is_admin = _require_owner(actor)
+        allow_any = self._require_author(actor)
         _validate_version(expected_version)
         return await self._repository.update_draft(
             actor_user_id=actor.user_id,
-            allow_any_coach=is_admin,
+            allow_any_coach=allow_any,
             offer_id=offer_id,
             expected_version=expected_version,
             draft=normalize_calendar_draft(draft, now=now),
@@ -463,12 +502,12 @@ class CalendarService:
         expected_version: int,
         now: datetime,
     ) -> CalendarOfferDetail:
-        is_admin = _require_owner(actor)
+        allow_any = self._require_author(actor)
         _validate_now(now)
         _validate_version(expected_version)
         return await self._repository.submit_offer(
             actor_user_id=actor.user_id,
-            allow_any_coach=is_admin,
+            allow_any_coach=allow_any,
             offer_id=offer_id,
             expected_version=expected_version,
             now=now,
@@ -484,7 +523,7 @@ class CalendarService:
         note: str | None,
         now: datetime,
     ) -> CalendarOfferDetail:
-        _require_reviewer(actor)
+        self._require_reviewer(actor)
         _validate_now(now)
         _validate_version(expected_version)
         normalized_outcome = outcome.strip().lower()
@@ -510,7 +549,7 @@ class CalendarService:
         expected_version: int,
         now: datetime,
     ) -> CalendarOfferDetail:
-        roles = set(actor.roles)
+        roles = self._calendar_roles(actor)
         if not roles.intersection(CALENDAR_OWNER_ROLES | CALENDAR_REVIEW_ROLES):
             raise CalendarAccessDeniedError("calendar role required")
         _validate_now(now)
@@ -522,6 +561,26 @@ class CalendarService:
             expected_version=expected_version,
             now=now,
         )
+
+    def _calendar_roles(self, actor: SessionPrincipal) -> set[str]:
+        roles = set(actor.roles)
+        if OPERATIONS_EDITOR_ROLE in roles and (
+            not self._operations_editor_enabled or roles != {OPERATIONS_EDITOR_ROLE}
+        ):
+            raise CalendarAccessDeniedError("dedicated operations editor session required")
+        return roles
+
+    def _require_author(self, actor: SessionPrincipal) -> bool:
+        roles = self._calendar_roles(actor)
+        if OPERATIONS_EDITOR_ROLE in roles:
+            return True
+        if not roles.intersection(CALENDAR_OWNER_ROLES):
+            raise CalendarAccessDeniedError("calendar author role required")
+        return "admin" in roles
+
+    def _require_reviewer(self, actor: SessionPrincipal) -> None:
+        if not self._calendar_roles(actor).intersection(CALENDAR_REVIEW_ROLES):
+            raise CalendarAccessDeniedError("calendar reviewer role required")
 
 
 def normalize_calendar_draft(draft: CalendarDraft, *, now: datetime) -> CalendarDraft:
@@ -595,25 +654,6 @@ def public_calendar_month_window(*, month: str, now: datetime) -> tuple[datetime
         start.astimezone(timezone.utc),
         min(end.astimezone(timezone.utc), _add_months(now, 3)),
     )
-
-
-def _require_owner(actor: SessionPrincipal) -> bool:
-    roles = set(actor.roles)
-    if not roles.intersection(CALENDAR_OWNER_ROLES):
-        raise CalendarAccessDeniedError("coach or admin role required")
-    return "admin" in roles
-
-
-def _require_reviewer(actor: SessionPrincipal) -> None:
-    if not set(actor.roles).intersection(CALENDAR_REVIEW_ROLES):
-        raise CalendarAccessDeniedError("calendar reviewer role required")
-
-
-def _require_calendar_reader(actor: SessionPrincipal) -> bool:
-    roles = set(actor.roles)
-    if not roles.intersection(CALENDAR_OWNER_ROLES | CALENDAR_REVIEW_ROLES):
-        raise CalendarAccessDeniedError("calendar role required")
-    return bool(roles.intersection(CALENDAR_REVIEW_ROLES))
 
 
 def _required_text(value: str, name: str, maximum: int) -> str:

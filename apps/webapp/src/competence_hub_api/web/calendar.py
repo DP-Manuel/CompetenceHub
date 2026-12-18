@@ -11,7 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from competence_hub_api.auth.session_repository import SessionPrincipal
 from competence_hub_api.portal.calendar import (
-    CALENDAR_OWNER_ROLES,
+    OPERATIONS_EDITOR_ROLE,
     CalendarAccessDeniedError,
     CalendarDraft,
     CalendarIdempotencyConflictError,
@@ -249,17 +249,37 @@ async def calendar_capabilities(request: Request) -> Response:
 
 
 @protected_router.get("/topics")
-async def calendar_topics(request: Request) -> Response:
+async def calendar_topics(
+    request: Request, coach_id: UUID | None = Query(default=None)
+) -> Response:
     context = await _protected_context(request, require_csrf=False)
     if isinstance(context, Response):
         return context
     actor, service = context
     try:
-        topics = await service.list_topics(actor=actor)
+        topics = await service.list_topics(actor=actor, coach_id=coach_id)
+    except CalendarAccessDeniedError:
+        return _authorization_failed()
+    except ValueError:
+        return _invalid_request()
+    return JSONResponse(
+        jsonable_encoder({"items": [{"id": item.id, "name": item.name} for item in topics]})
+    )
+
+
+@protected_router.get("/coaches")
+async def calendar_author_coaches(request: Request) -> Response:
+    context = await _protected_context(request, require_csrf=False)
+    if isinstance(context, Response):
+        return context
+    actor, service = context
+    try:
+        coaches = await service.list_author_coaches(actor=actor)
     except CalendarAccessDeniedError:
         return _authorization_failed()
     return JSONResponse(
-        jsonable_encoder({"items": [{"id": item.id, "name": item.name} for item in topics]})
+        jsonable_encoder({"items": [{"id": item.id, "display_name": item.display_name} for item in coaches]}),
+        headers={"Cache-Control": "no-store"},
     )
 
 
@@ -269,7 +289,7 @@ async def create_offer(request: Request) -> Response:
     if isinstance(context, Response):
         return context
     actor, service = context
-    if not set(actor.roles).intersection(CALENDAR_OWNER_ROLES):
+    if not _can_write_draft(service, actor):
         return _authorization_failed()
     payload = await _read_json(request, CalendarCreateRequest)
     if payload is None:
@@ -308,7 +328,7 @@ async def update_draft(offer_id: UUID, request: Request) -> Response:
     if isinstance(context, Response):
         return context
     actor, service = context
-    if not set(actor.roles).intersection(CALENDAR_OWNER_ROLES):
+    if not _can_write_draft(service, actor):
         return _authorization_failed()
     version = _expected_version(request)
     if version is None:
@@ -363,6 +383,8 @@ async def review_offer(offer_id: UUID, request: Request) -> Response:
     if isinstance(context, Response):
         return context
     actor, service = context
+    if OPERATIONS_EDITOR_ROLE in actor.roles:
+        return _authorization_failed()
     version = _expected_version(request)
     if version is None:
         return _version_conflict()
@@ -390,6 +412,8 @@ async def _versioned_command(
     if isinstance(context, Response):
         return context
     actor, service = context
+    if command == "withdraw" and OPERATIONS_EDITOR_ROLE in actor.roles:
+        return _authorization_failed()
     version = _expected_version(request)
     if version is None:
         return _version_conflict()
@@ -421,6 +445,16 @@ async def _protected_context(
         return _unavailable()
     principal = await calendar_principal(request, require_csrf=require_csrf)
     return principal if isinstance(principal, Response) else (principal, service)
+
+
+def _can_write_draft(service: CalendarService, actor: SessionPrincipal) -> bool:
+    try:
+        caps = service.capabilities(actor)
+    except CalendarAccessDeniedError:
+        return False
+    return caps["can_manage_own_offers"] or caps["can_administer_offers"] or bool(
+        caps.get("can_prepare_offers_across_coaches")
+    )
 
 
 async def calendar_principal(request: Request, *, require_csrf: bool) -> SessionPrincipal | Response:
@@ -510,7 +544,9 @@ async def _detail_response(
 ) -> Response:
     decision = await service.get_visible_review_decision(actor=actor, detail=detail)
     return JSONResponse(
-        jsonable_encoder(_protected_detail(detail, decision)),
+        jsonable_encoder(_protected_detail(
+            detail, decision, author_only=OPERATIONS_EDITOR_ROLE in actor.roles
+        )),
         status_code=status,
         headers={"ETag": f'"v{detail.offer.lock_version}"'},
     )
@@ -556,9 +592,9 @@ def _protected_summary(detail: CalendarOfferDetail) -> dict[str, object]:
 
 
 def _protected_detail(
-    detail: CalendarOfferDetail, decision: CalendarReviewDecision | None
+    detail: CalendarOfferDetail, decision: CalendarReviewDecision | None, *, author_only: bool = False
 ) -> dict[str, object]:
-    return {
+    body = {
         "id": detail.offer.id,
         "coach_id": detail.offer.coach_id,
         "coach_display_name": detail.offer.coach_display_name,
@@ -568,6 +604,11 @@ def _protected_detail(
         "created_at": detail.offer.created_at,
         "updated_at": detail.offer.updated_at,
         "current_revision": _protected_revision(detail.current_revision),
+    }
+    if author_only:
+        return body
+    return {
+        **body,
         "published_revision": (
             _protected_revision(detail.published_revision)
             if detail.published_revision is not None
@@ -663,6 +704,7 @@ def _calendar_error(exc: Exception) -> Response:
     if isinstance(exc, ValueError):
         # Translate only fixed domain failures. Never echo values or exception text.
         known = {
+            "coach_id is required for cross-coach creation": ("coach_id", "required"),
             "ends_at must be after starts_at": ("ends_at", "end_after_start"),
             "invalid decision_deadline": ("decision_deadline", "deadline"),
             "offer must be inside the rolling three-month window": ("starts_at", "planning_window"),
